@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.0.1] - 2026-12-12
+
+### Fixed
+
+- GitHub's source zip no longer contains `tests/`, whose fixture file names (with `=` and `,`) made Claude's plugin/skill upload reject the archive with "Zip file contains path with invalid characters" (#5).
+
+### Changed
+
+- garminconnect 0.3.20 -> 0.3.21. Upstream `login()` now reports network errors, server errors and 429s while loading the profile as connection or rate-limit errors instead of authentication errors, so saved tokens are no longer discarded on a transient failure.
+- CI and publish workflows use actions/checkout v7, setup-python v7, upload-artifact v7 and download-artifact v8.
+
 ## [3.0.0] - 2026-11-26
 
 ### Breaking
