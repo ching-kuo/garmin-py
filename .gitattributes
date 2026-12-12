@@ -1,0 +1,3 @@
+# Keep tests out of GitHub's source zip: replay-fixture names contain '=' and ','
+# which Claude's plugin/skill upload rejects (issue #5). sdists are unaffected.
+tests/ export-ignore
