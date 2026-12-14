@@ -4,11 +4,11 @@ Most health rows are *flat* projections of one wire dict: ``date`` plus a
 handful of value columns, each resolved from one (or a precedence-ordered set
 of) wire key(s) with an optional unit converter. Those are declared once as a
 :class:`~garmin_cli.metrics.field_table.FieldTable` and projected generically,
-the health-domain analogue of the activity metric registry. The two serializers
-with genuinely structural input shaping -- :func:`serialize_body_battery` and
-:func:`serialize_stress`, which derive ``date`` by indexing into a positional
-samples array rather than walking dict keys -- keep bespoke code on top of the
-shared converters. ``serialize_sleep`` and ``serialize_hrv`` reshape their input
+the health-domain analogue of the activity metric registry. The one serializer
+with genuinely structural input shaping, :func:`serialize_body_battery`,
+derives levels by indexing into a positional samples array rather than
+walking dict keys, so it keeps bespoke code on top of the shared converters.
+``serialize_sleep`` and ``serialize_hrv`` reshape their input
 (DTO unwrap / range-vs-single routing) but still project each row through a
 table so the output key order is declaration-driven.
 """
@@ -27,7 +27,6 @@ from garmin_cli.serializers._common import (
 )
 
 COLUMNS_BODY_BATTERY = ("date", "start_level", "end_level", "max_level")
-COLUMNS_STRESS = ("date", "avg_stress", "max_stress")
 
 
 # --- Declarative field tables ------------------------------------------------
@@ -71,12 +70,21 @@ COLUMNS_WEIGHT = _WEIGHT_TABLE.columns
 
 _SPO2_TABLE = FieldTable(
     entries=(
-        FieldEntry("date", (("dateTime",),)),
+        FieldEntry("date", (("calendarDate",),)),
         FieldEntry("avg_spo2", (("averageSpO2",),)),
         FieldEntry("lowest_spo2", (("lowestSpO2",),)),
     ),
 )
 COLUMNS_SPO2 = _SPO2_TABLE.columns
+
+_STRESS_TABLE = FieldTable(
+    entries=(
+        FieldEntry("date", (("calendarDate",),)),
+        FieldEntry("avg_stress", (("avgStressLevel",),)),
+        FieldEntry("max_stress", (("maxStressLevel",),)),
+    ),
+)
+COLUMNS_STRESS = _STRESS_TABLE.columns
 
 _RESTING_HR_TABLE = FieldTable(
     entries=(
@@ -236,16 +244,7 @@ def _sample_iso_date(values: Any) -> str | None:
 
 
 def serialize_stress(raw: Any) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for item in _listify(raw):
-        rows.append(
-            {
-                "date": item.get("calendarDate") or _sample_iso_date(item.get("stressValuesArray")),
-                "avg_stress": item.get("avgStressLevel"),
-                "max_stress": item.get("maxStressLevel"),
-            }
-        )
-    return rows
+    return _STRESS_TABLE.project_all(_listify(raw))
 
 
 def serialize_spo2(raw: Any) -> list[dict[str, Any]]:

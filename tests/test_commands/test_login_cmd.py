@@ -507,7 +507,37 @@ class TestLoginStatusLoggedIn:
             cli, ["--garmin-home", str(garth_dir), "login", "status", "--format", "csv"]
         )
         assert result.exit_code == 0, result.stderr
-        assert result.stdout.splitlines() == ["authenticated,garmin_home", f"True,{garth_dir}"]
+        assert result.stdout.splitlines() == [
+            "authenticated,garmin_home,personal_api_key",
+            f"True,{garth_dir},False",
+        ]
+
+    def test_status_without_a_session_says_what_the_key_covers(
+        self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from garmin_cli import personal_api
+
+        monkeypatch.setenv(personal_api.API_KEY_ENV, "key-1")
+        mock_garth = MagicMock()
+        mock_garth.resume.side_effect = FileNotFoundError("no token store")
+        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
+        garth_dir = tmp_path / "garth"
+        garth_dir.mkdir(mode=0o700)
+
+        table = CliRunner(mix_stderr=False).invoke(cli, ["--garmin-home", str(garth_dir), "login", "status"])
+        as_json = CliRunner(mix_stderr=False).invoke(
+            cli, ["--json", "--garmin-home", str(garth_dir), "login", "status"]
+        )
+
+        assert table.exit_code == 0, table.stderr
+        assert personal_api.KEY_ONLY_NOTE in table.stdout
+        assert json.loads(as_json.stdout)["data"][0]["personal_api_key"] is True
+
+        # With credentials the CLI logs in instead, so the key note would mislead.
+        monkeypatch.setenv("GARMIN_EMAIL", "a@b.c")
+        monkeypatch.setenv("GARMIN_PASSWORD", "pw")
+        with_credentials = CliRunner(mix_stderr=False).invoke(cli, ["--garmin-home", str(garth_dir), "login", "status"])
+        assert personal_api.KEY_ONLY_NOTE not in with_credentials.stdout
 
     def test_status_json_mode_data_contains_authenticated_flag(
         self, mocker: Any, tmp_path: Path
@@ -533,7 +563,7 @@ class TestLoginStatusLoggedIn:
         self, mocker: Any, tmp_path: Path
     ) -> None:
         mock_garth = MagicMock()
-        mock_garth.connectapi.side_effect = _http_error(401)
+        mock_garth.session_connectapi.side_effect = _http_error(401)
         mocker.patch("garmin_cli.commands.login.garth", mock_garth)
         garth_dir = tmp_path / "garth"
         garth_dir.mkdir(mode=0o700)
@@ -548,7 +578,7 @@ class TestLoginStatusLoggedIn:
         parsed = json.loads(result.output)
         assert parsed["data"][0]["authenticated"] is False
 
-    @pytest.mark.parametrize("step", ["resume", "connectapi"])
+    @pytest.mark.parametrize("step", ["resume", "session_connectapi"])
     @pytest.mark.parametrize(
         ("exc", "code"),
         [

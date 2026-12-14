@@ -1,0 +1,16 @@
+{
+  "data": [
+    {
+      "calendarDate": "2026-07-01",
+      "heartRate": {
+        "maxValue": 151,
+        "minValue": 46,
+        "restingValue": 49
+      },
+      "stress": {
+        "avgLevel": 28,
+        "maxLevel": 72
+      }
+    }
+  ]
+}

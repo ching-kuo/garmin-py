@@ -2,14 +2,13 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, Callable
 
 from garmin_cli import backend as garth
 from garmin_cli.endpoints._base import (
     _collect_daily_range,
     _dates,
     _make_request,
-    _make_typed_request,
 )
 from garmin_cli.exceptions import GarminCliError
 
@@ -18,11 +17,58 @@ def _request(url: str, *, params: dict[str, Any] | None = None) -> Any:
     return _make_request(garth.connectapi, url, params=params)
 
 
-def get_sleep(start: date, end: date) -> Any:
-    return _request(
-        "/wellness-service/wellness/dailySleeps",
-        params={"startDate": start.isoformat(), "endDate": end.isoformat()},
+# Sleep summaries and body battery answer 400 above 31 inclusive dates (body
+# battery verified live 2026-12-13; 31 is the documented sleep-summary cap).
+WELLNESS_RANGE_MAX_DATES = 31
+
+
+def _windowed(
+    fetch: Callable[[date, date], Any], start: date, end: date, max_dates: int
+) -> list[Any]:
+    """Call *fetch* over date-ordered inclusive windows of at most *max_dates* dates.
+
+    List results are concatenated and other payloads kept as one item; empty
+    windows (None, {}) are skipped so they never become all-null rows.
+    """
+    window = timedelta(days=max_dates - 1)
+    rows: list[Any] = []
+    chunk_start = start
+    while chunk_start <= end:
+        # Compare before adding so dates near date.max never overflow.
+        chunk_end = chunk_start + window if end - chunk_start > window else end
+        result = fetch(chunk_start, chunk_end)
+        if isinstance(result, list):
+            rows.extend(result)
+        elif result:
+            rows.append(result)
+        if chunk_end == end:
+            break
+        chunk_start = chunk_end + timedelta(days=1)
+    return rows
+
+
+def _wellness_range(path: str, start: date, end: date) -> list[Any]:
+    return _windowed(
+        lambda s, e: _request(path, params={"startDate": s.isoformat(), "endDate": e.isoformat()}),
+        start,
+        end,
+        WELLNESS_RANGE_MAX_DATES,
     )
+
+
+def get_sleep(start: date, end: date) -> list[Any]:
+    """Daily sleep summaries for ``[start, end]``, one flat item per night.
+
+    The former ``wellness/dailySleeps`` path ignores the requested range and
+    returns about a year of nights (observed live 2026-12-13). A night not yet
+    recorded comes back as a placeholder with no ``calendarDate`` and only
+    ``sleepNeed`` filled (live 2026-12-14); it is dropped.
+    """
+    return [
+        item
+        for item in _wellness_range("/sleep-service/sleep/dailySleepSummariesByDate", start, end)
+        if isinstance(item, dict) and item.get("calendarDate")
+    ]
 
 
 def get_hrv(start: date, end: date) -> Any:
@@ -33,11 +79,24 @@ def get_hrv(start: date, end: date) -> Any:
     )
 
 
-def get_weight(start: date, end: date) -> Any:
-    return _request(
-        "/weight-service/weight/dateRange",
-        params={"startDate": start.isoformat(), "endDate": end.isoformat()},
+def get_weight(start: date, end: date) -> dict[str, list[Any]]:
+    """Each day's latest weigh-in, newest first, as ``{"dateWeightList": [...]}``.
+
+    ``weight/range`` (which the Personal API key also serves) returned exactly
+    the former ``weight/dateRange`` rows live on 2026-12-13.
+    """
+    result = _request(
+        f"/weight-service/weight/range/{start.isoformat()}/{end.isoformat()}",
+        params={"includeAll": "true"},
     )
+    days = result.get("dailyWeightSummaries") if isinstance(result, dict) else None
+    return {
+        "dateWeightList": [
+            day["latestWeight"]
+            for day in (days if isinstance(days, list) else [])
+            if isinstance(day, dict) and isinstance(day.get("latestWeight"), dict)
+        ]
+    }
 
 
 def get_daily_summary_range(start: date, end: date) -> list[Any]:
@@ -47,6 +106,8 @@ def get_daily_summary_range(start: date, end: date) -> list[Any]:
     2026-11-09 to return all 90 days of a 90-day span in a single response.
     Items use the nested v2 shape (``movement``/``calories``/...).
     """
+    if start > end:
+        return []
     result = _request(
         "/usersummary-service/v2/dailysummaries",
         params={"startDate": start.isoformat(), "endDate": end.isoformat()},
@@ -63,23 +124,12 @@ _DEFAULT_STATS_MAX_DATES = 28
 
 def _get_stats_range(stat: str, start: date, end: date) -> list[Any]:
     """Fetch a usersummary stats range in date-ordered windows within Garmin's span limit."""
-    window = timedelta(days=_STATS_MAX_DATES.get(stat, _DEFAULT_STATS_MAX_DATES) - 1)
-    rows: list[Any] = []
-    chunk_start = start
-    while chunk_start <= end:
-        # Compare before adding so dates near date.max never overflow.
-        chunk_end = chunk_start + window if end - chunk_start > window else end
-        result = _request(
-            f"/usersummary-service/stats/{stat}/daily/{chunk_start.isoformat()}/{chunk_end.isoformat()}"
-        )
-        if isinstance(result, dict):
-            rows.append(result)
-        elif result is not None:
-            rows.extend(result)
-        if chunk_end == end:
-            break
-        chunk_start = chunk_end + timedelta(days=1)
-    return rows
+    return _windowed(
+        lambda s, e: _request(f"/usersummary-service/stats/{stat}/daily/{s.isoformat()}/{e.isoformat()}"),
+        start,
+        end,
+        _STATS_MAX_DATES.get(stat, _DEFAULT_STATS_MAX_DATES),
+    )
 
 
 def get_steps_range(start: date, end: date) -> list[Any]:
@@ -91,33 +141,37 @@ def get_intensity_minutes_range(start: date, end: date) -> list[Any]:
 
 
 def get_body_battery_range(start: date, end: date) -> list[Any]:
-    """Fetch body battery for a date range in a single ranged call.
+    """Fetch body battery for a date range, one item per day, in 31-date windows.
 
     Garmin removed the per-day ``/wellness/bodyBattery/{date}`` endpoint
     (404 as of 2026-07); ``reports/daily`` is the path garminconnect 0.3.5
-    itself uses and returns one item per day.
+    itself uses.
     """
-    result = _request(
-        "/wellness-service/wellness/bodyBattery/reports/daily",
-        params={"startDate": start.isoformat(), "endDate": end.isoformat()},
-    )
-    if isinstance(result, dict):
-        return [result]
-    return result if result is not None else []
+    return _wellness_range("/wellness-service/wellness/bodyBattery/reports/daily", start, end)
 
 
-def get_stress(day: date) -> Any:
-    return _request(f"/wellness-service/wellness/dailyStress/{day.isoformat()}")
+def get_stress_range(start: date, end: date) -> list[dict[str, Any]]:
+    """Daily average and max stress for ``[start, end]`` from one daily-summaries request.
 
-
-def get_stress_range(start: date, end: date) -> list[Any]:
-    # Stays per day: the stats-service stress range has only the average
-    # (overallStressLevel) and durations, not the max_stress column.
-    return _collect_daily_range(get_stress, start, end)
+    Rows keep the keys of the former per-day ``dailyStress`` payload, whose
+    values they matched live over 30 days on 2026-12-13.
+    """
+    rows: list[dict[str, Any]] = []
+    for item in get_daily_summary_range(start, end):
+        stress = item.get("stress") if isinstance(item, dict) else None
+        if isinstance(stress, dict):
+            rows.append({
+                "calendarDate": item.get("calendarDate"),
+                "avgStressLevel": stress.get("avgLevel"),
+                "maxStressLevel": stress.get("maxLevel"),
+            })
+    return rows
 
 
 def get_spo2(day: date) -> Any:
-    return _request(f"/wellness-service/wellness/daily/spo2/{day.isoformat()}")
+    # The former daily/spo2/{date} path has the same values but no dateTime,
+    # so its rows had no date; this one is also served by the Personal API key.
+    return _request(f"/wellness-service/wellness/daily/spo2acclimation/{day.isoformat()}")
 
 
 def get_spo2_range(start: date, end: date) -> list[Any]:
@@ -127,20 +181,24 @@ def get_spo2_range(start: date, end: date) -> list[Any]:
 def get_resting_hr_range(start: date, end: date) -> list[dict[str, Any]]:
     """Resting HR for ``[start, end]``, one row per date ascending.
 
-    One range request (366 dates work live, above every caller's span cap),
-    plus one per-day dailyHeartRate request when the series has no value for
-    ``end``: it was not confirmed live that the series carries today's value
-    during the day. Upstream drops days without a value and returns floats;
-    days are refilled and whole values made ints so rows match the former
-    per-day dailyHeartRate rows.
+    One daily-summaries request (``heartRate.restingValue``; it matched the
+    former resting-HR series live over 30 days on 2026-12-13), plus one
+    dailyHeartRate request when it has no value for ``end``: it was not
+    confirmed live that the summary carries today's value during the day.
+    Missing days are filled and whole values made ints so rows match the
+    former per-day dailyHeartRate rows.
     """
     if start > end:
         return []
-    rows = _make_typed_request(garth.get_rhr_daily, start.isoformat(), end.isoformat())
-    by_date = {row.get("calendarDate"): row.get("value") for row in rows or [] if isinstance(row, dict)}
+    by_date: dict[Any, Any] = {}
+    for item in get_daily_summary_range(start, end):
+        heart_rate = item.get("heartRate") if isinstance(item, dict) else None
+        if isinstance(heart_rate, dict):
+            by_date[item.get("calendarDate")] = heart_rate.get("restingValue")
     if by_date.get(end.isoformat()) is None:
         try:
-            day_row = _make_typed_request(garth.get_heart_rates, end.isoformat())
+            # The ?date= form answers on both transports; /dailyHeartRate/{date} 403s.
+            day_row = _request("/wellness-service/wellness/dailyHeartRate", params={"date": end.isoformat()})
         except GarminCliError as exc:
             if exc.error_code != "NOT_FOUND":
                 raise

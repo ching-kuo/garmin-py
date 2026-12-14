@@ -58,7 +58,7 @@ def test_probe_failure_is_classified_without_logging_in(
     garth: MagicMock, tmp_path: Path, exc: Exception, code: str
 ) -> None:
     """A throttled, failing, or unreachable probe is not a bad session: no re-login."""
-    garth.connectapi.side_effect = exc
+    garth.session_connectapi.side_effect = exc
 
     with pytest.raises(GarminCliError) as exc_info:
         ensure_authenticated(_config(tmp_path))
@@ -67,7 +67,7 @@ def test_probe_failure_is_classified_without_logging_in(
     garth.login.assert_not_called()
 
 
-@pytest.mark.parametrize("step", ["resume", "connectapi"])
+@pytest.mark.parametrize("step", ["resume", "session_connectapi"])
 @pytest.mark.parametrize(
     ("exc", "code"),
     [

@@ -10,7 +10,7 @@ from datetime import date
 from typing import Any
 
 from garmin_cli import backend as garth
-from garmin_cli import login_backoff
+from garmin_cli import login_backoff, personal_api
 from garmin_cli._env import _env_float
 from garmin_cli.backend import PendingMFA
 from garmin_cli.config import GARTH_HOME_HINT, CliConfig, garth_home_ignored
@@ -49,6 +49,9 @@ class SessionProbeResult:
     detail: str = ""
     # The session path itself is unusable (see GarminCliError.local_config).
     local_config: bool = False
+    # No session, or Garmin rejected it: exactly when ensure_authenticated
+    # moves on to credentials or the Personal API key.
+    needs_login: bool = False
 
 
 def _home_key(path: str) -> str:
@@ -72,7 +75,12 @@ def _probe_cache_hit(garth_home: str, ttl: float) -> bool:
     if entry is None:
         return False
     last, identity = entry
-    return (time.monotonic() - last) < ttl and token_file_identity(garth_home) == identity
+    if (time.monotonic() - last) >= ttl or token_file_identity(garth_home) != identity:
+        return False
+    # A session passed its probe within the TTL: undo key-only mode that a
+    # concurrent call may have entered from an older failed resume.
+    garth.set_key_only(False)
+    return True
 
 
 def _record_probe_ok(garth_home: str) -> None:
@@ -216,13 +224,18 @@ def _secure_directory(path: str) -> None:
 
 
 def _probe_session(garth_client: Any | None = None) -> None:
-    """Verify resumed tokens still authorize a request (callers may pass their patched garth)."""
+    """Verify resumed tokens still authorize a request (callers may pass their patched garth).
+
+    Reads through the session even in key-only mode, which does not serve the
+    calendar path; a session that passes ends key-only mode.
+    """
     if garth_client is None:
         garth_client = garth
     today = date.today()
-    garth_client.connectapi(
+    garth_client.session_connectapi(
         f"/calendar-service/year/{today.year}/month/{today.month - 1}/day/{today.day}/start/1"
     )
+    garth_client.set_key_only(False)
 
 
 def probe_session_status(config: CliConfig) -> SessionProbeResult:
@@ -240,12 +253,14 @@ def probe_session_status(config: CliConfig) -> SessionProbeResult:
     authenticated = False
     error_code: str | None = None
     local_config = False
+    needs_login = False
     detail = "Saved Garmin session is unavailable."
     unvalidated = "The saved Garmin session could not be validated."
     try:
         garth.resume(garmin_home, read_only=True)  # validates the home first
     except FileNotFoundError:
         error_code = "AUTH_MISSING"
+        needs_login = True
         detail = "No saved Garmin session was found."
     except GarminCliError as exc:
         error_code = exc.error_code
@@ -259,6 +274,7 @@ def probe_session_status(config: CliConfig) -> SessionProbeResult:
         error = resume_error(exc)  # upstream throttle/5xx/network, or filesystem
         error_code = "AUTH_FAILED" if error is None else error.error_code
         local_config = error is not None and error.local_config
+        needs_login = error is None
         detail = (
             "The Garmin session directory cannot be accessed."
             if error is not None and error.error_code == "AUTH_FAILED"
@@ -270,6 +286,7 @@ def probe_session_status(config: CliConfig) -> SessionProbeResult:
         except Exception as exc:
             error = probe_error(exc)
             error_code = "AUTH_FAILED" if error is None else error.error_code
+            needs_login = error is None
             detail = "The saved Garmin session was rejected." if error is None else unvalidated
         else:
             authenticated = True
@@ -281,17 +298,21 @@ def probe_session_status(config: CliConfig) -> SessionProbeResult:
         error_code=error_code,
         detail=detail,
         local_config=local_config,
+        needs_login=needs_login,
     )
 
 
 def ensure_authenticated(config: CliConfig) -> None:
     """Resume the saved session, else log in with credentials and save it.
 
+    With no working session and no credentials but GARMIN_API_KEY set, enter
+    key-only mode instead (see ``backend.connectapi``).
+
     A probe-TTL cache hit returns with no disk or network I/O; the directory
     security check waits for the next miss so hot MCP servers skip stat/chmod.
 
     Raises:
-        GarminCliError: AUTH_MISSING with no session and no credentials;
+        GarminCliError: AUTH_MISSING with no session, no credentials and no key;
             RATE_LIMITED / SERVER_ERROR / NETWORK_ERROR when validating the
             saved session is throttled or fails upstream (no re-login);
             AUTH_FAILED / RATE_LIMITED / SERVER_ERROR / NETWORK_ERROR when login
@@ -336,6 +357,11 @@ def ensure_authenticated(config: CliConfig) -> None:
             return
 
     if not config.email or not config.password:
+        if personal_api.api_key() is not None:
+            # Nothing to log in with: read what the Personal API key covers.
+            # Not cached, so the next call notices a session saved meanwhile.
+            garth.set_key_only(True)
+            return
         message = (
             "No saved Garmin session found. Run `garmin-cli login` to sign in, "
             "or set GARMIN_EMAIL and GARMIN_PASSWORD."

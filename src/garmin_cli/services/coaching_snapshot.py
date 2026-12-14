@@ -14,14 +14,13 @@ from garmin_cli.endpoints.health import (
     get_sleep,
     get_spo2,
     get_steps_range,
-    get_stress,
     get_stress_range,
     get_training_readiness_range,
     get_training_status,
     get_weight,
 )
 from garmin_cli.endpoints.workouts import get_calendar_range_counted
-from garmin_cli.exceptions import GarminCliError
+from garmin_cli.exceptions import GarminCliError, SessionRequiredError
 from garmin_cli.serializers import (
     serialize_activity_summary,
     serialize_body_battery,
@@ -39,14 +38,11 @@ from garmin_cli.serializers import (
 from garmin_cli.services.coaching import (
     build_coach_snapshot,
     coach_snapshot_request_budget,
+    wellness_range_requests,
 )
 
-# 24 is exactly the default window (28-day baselines, 9 recent days) with the
-# calendar charged for two weekly pages plus the adaptive-plan lookup.
-MAX_SNAPSHOT_REQUESTS = 24
-# Largest recent_daily_days whose non-extended budget fits the cap (each day
-# costs one stress request).
-MAX_RECENT_DAILY_DAYS = MAX_SNAPSHOT_REQUESTS - coach_snapshot_request_budget(0, 0, False)
+# Kept from when stress cost one request per day, so the input range is unchanged.
+MAX_RECENT_DAILY_DAYS = 9
 
 
 def _snapshot_error(section: str, exc: GarminCliError) -> dict[str, Any]:
@@ -72,7 +68,6 @@ def _snapshot_error(section: str, exc: GarminCliError) -> dict[str, Any]:
 def validate_snapshot_inputs(
     baseline_days: int,
     recent_daily_days: int,
-    include_extended_daily_baselines: bool,
     sports: list[str] | None,
 ) -> int:
     """Validate snapshot options and return their estimated request cost."""
@@ -82,14 +77,7 @@ def validate_snapshot_inputs(
         raise ValueError(f"recent_daily_days must be between 1 and {MAX_RECENT_DAILY_DAYS}")
     if sports is not None and (not all(isinstance(sport, str) and sport for sport in sports) or len(set(sports)) != len(sports)):
         raise ValueError("sports must be a list of unique non-empty strings")
-    budget = coach_snapshot_request_budget(baseline_days, recent_daily_days, include_extended_daily_baselines)
-    if budget > MAX_SNAPSHOT_REQUESTS:
-        raise ValueError(
-            f"snapshot request budget is {budget}, above the "
-            f"{MAX_SNAPSHOT_REQUESTS}-request cap; reduce baseline_days or disable "
-            "include_extended_daily_baselines"
-        )
-    return budget
+    return coach_snapshot_request_budget(baseline_days)
 
 
 def collect_snapshot(
@@ -131,6 +119,12 @@ def collect_snapshot(
             if not rows:
                 unavailable.append({"section": section, "reason": "no_data"})
             return True
+        except SessionRequiredError:
+            # Key-only mode: the Personal API key does not serve this section.
+            complete = False
+            sections[section] = []
+            unavailable.append({"section": section, "reason": "requires_session"})
+            return True
         except GarminCliError as exc:
             if exc.error_code in {"AUTH_MISSING", "AUTH_FAILED", "MFA_REQUIRED", "INVALID_INPUT"}:
                 raise
@@ -145,9 +139,15 @@ def collect_snapshot(
                 return False
             return True
 
-    fetch("sleep", lambda: get_sleep(baseline_start, as_of), serialize_sleep)
+    windows = wellness_range_requests(baseline_days)
+    fetch("sleep", lambda: get_sleep(baseline_start, as_of), serialize_sleep, cost=windows)
     fetch("hrv", lambda: get_hrv(baseline_start, as_of), serialize_hrv)
-    fetch("body_battery", lambda: get_body_battery_range(baseline_start, as_of), serialize_body_battery)
+    fetch(
+        "body_battery",
+        lambda: get_body_battery_range(baseline_start, as_of),
+        serialize_body_battery,
+        cost=windows,
+    )
     # Garmin's daily-steps endpoint takes at most 28 dates per request; wider
     # spans are chunked into more requests, so cap this window to keep steps at
     # one request of the budget. Steps feed the wellness section only.
@@ -159,25 +159,27 @@ def collect_snapshot(
         lambda: list_activities(100, 0, None, None, baseline_start, as_of),
         serialize_activity_summary,
     )
-    # One resting-HR range request covers the prior days and the current date;
-    # the current row is split off so a missing value today is not backfilled
-    # from an earlier day, and a failed read is reported for both sections. It
-    # is charged as two requests: the range may need a per-day fill for today.
-    if fetch("resting_hr", partial(get_resting_hr_range, recent_start, as_of), serialize_resting_hr, cost=2):
-        rows = sections["resting_hr"]
-        sections["current_resting_hr"] = [row for row in rows if row.get("date") == as_of.isoformat()]
-        sections["resting_hr"] = [row for row in rows if row.get("date") != as_of.isoformat()]
-    for bucket in (unavailable, errors):
-        bucket.extend([{**entry, "section": "current_resting_hr"} for entry in bucket if entry["section"] == "resting_hr"])
-    if sections.get("current_resting_hr") == [] and not any(
-        entry["section"] == "current_resting_hr" for entry in [*unavailable, *errors]
-    ):
-        unavailable.append({"section": "current_resting_hr", "reason": "no_data"})
-    # Stress stays per day. The daily-range fan-out throttles submissions
-    # (GARMIN_CLI_DAILY_CALL_DELAY) and cancels pending days on the first
-    # failure, so a terminal 429 inside it still stops the snapshot.
-    fetch("stress", partial(get_stress_range, recent_start, as_of - timedelta(days=1)), serialize_stress, cost=daily_days)
-    fetch("current_stress", partial(get_stress, as_of), serialize_stress)
+    def fetch_with_current(
+        section: str, call: Callable[[], Any], serialize: Callable[[Any], list[dict[str, Any]]], cost: int
+    ) -> None:
+        # One range covers the prior days and the current date; the current
+        # row is split off so a missing value today is not backfilled from an
+        # earlier day, and a failed read is reported for both sections.
+        current = f"current_{section}"
+        if fetch(section, call, serialize, cost=cost):
+            rows = sections[section]
+            sections[current] = [row for row in rows if row.get("date") == as_of.isoformat()]
+            sections[section] = [row for row in rows if row.get("date") != as_of.isoformat()]
+        for bucket in (unavailable, errors):
+            bucket.extend([{**entry, "section": current} for entry in bucket if entry["section"] == section])
+        for name in (section, current):
+            if sections.get(name) == [] and not any(entry["section"] == name for entry in [*unavailable, *errors]):
+                unavailable.append({"section": name, "reason": "no_data"})
+
+    # Resting HR is charged as two requests: the range may need a per-day
+    # fill for today. Stress is one daily-summaries request.
+    fetch_with_current("resting_hr", partial(get_resting_hr_range, recent_start, as_of), serialize_resting_hr, 2)
+    fetch_with_current("stress", partial(get_stress_range, recent_start, as_of), serialize_stress, 1)
     fetch(
         "training_readiness",
         partial(get_training_readiness_range, as_of, as_of),

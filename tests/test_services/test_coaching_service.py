@@ -11,7 +11,7 @@ from garmin_cli.services.coaching import (
     build_coach_snapshot,
     coach_snapshot_request_budget,
 )
-from garmin_cli.services.coaching_snapshot import MAX_SNAPSHOT_REQUESTS, validate_snapshot_inputs
+from garmin_cli.services.coaching_snapshot import validate_snapshot_inputs
 
 
 def _daily_rows(field: str, as_of: date, values: list[int]) -> list[dict[str, object]]:
@@ -19,21 +19,26 @@ def _daily_rows(field: str, as_of: date, values: list[int]) -> list[dict[str, ob
 
 
 class TestCoachSnapshotRequestBudget:
-    def test_default_budget_is_within_cap(self) -> None:
-        # 9-day daily window: two missing-day slack over the 7-sample minimum.
+    def test_default_budget(self) -> None:
         # Calendar costs three requests: the seven-date window can span two
         # weekly pages, plus workoutScheduleByPeriod. Resting HR is one range
-        # request plus a possible current-day fill; only stress is per day
-        # (9 prior days plus the current date).
-        assert coach_snapshot_request_budget(28, 9, False) == 24
+        # request plus a possible current-day fill; stress is one range.
+        assert coach_snapshot_request_budget(28) == 15
 
-    def test_extended_daily_baselines_charge_the_full_window(self) -> None:
-        assert coach_snapshot_request_budget(28, 7, True) == 43
+    @pytest.mark.parametrize(("baseline_days", "budget"), [(30, 15), (31, 17), (61, 17), (62, 19), (90, 19)])
+    def test_sleep_and_body_battery_charge_one_request_per_31_dates(
+        self, baseline_days: int, budget: int
+    ) -> None:
+        # Each reads baseline_days + 1 dates: 31 fit one request, 32..62 two, 63..93 three.
+        assert coach_snapshot_request_budget(baseline_days) == budget
 
-    def test_recent_daily_days_range_matches_the_request_cap(self) -> None:
-        assert validate_snapshot_inputs(28, 9, False, None) == MAX_SNAPSHOT_REQUESTS
+    def test_no_valid_input_costs_more_than_the_90_day_baseline(self) -> None:
+        assert max(validate_snapshot_inputs(days, 9, None) for days in range(7, 91)) == 19
+
+    def test_recent_daily_days_range_is_unchanged(self) -> None:
+        assert validate_snapshot_inputs(28, 9, None) == 15
         with pytest.raises(ValueError, match="between 1 and 9"):
-            validate_snapshot_inputs(28, 10, False, None)
+            validate_snapshot_inputs(28, 10, None)
 
 
 class TestCoachSnapshotAggregation:

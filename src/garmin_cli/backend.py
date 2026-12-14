@@ -14,8 +14,15 @@ from zoneinfo import ZoneInfo
 import requests
 from garminconnect import Garmin
 
-from garmin_cli._env import _env_float
-from garmin_cli.exceptions import TRANSIENT_KINDS, GarminCliError, extract_status_code, failure_kind
+from garmin_cli import personal_api
+from garmin_cli._env import _resolve_http_timeout
+from garmin_cli.exceptions import (
+    TRANSIENT_KINDS,
+    GarminCliError,
+    SessionRequiredError,
+    extract_status_code,
+    failure_kind,
+)
 from garmin_cli.token_store import (
     ensure_secure_directory,
     has_tokenstore,
@@ -26,22 +33,12 @@ from garmin_cli.token_store import (
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_HTTP_TIMEOUT: float = 30.0
 # Upstream retries 5xx/network itself (default 3) under endpoints._base._retry_loop,
 # which multiplied attempts (16 per failing read); keep _retry_loop the only layer.
 _UPSTREAM_RETRY_ATTEMPTS: int = 0
 
 # RLock so that the same thread can re-acquire (e.g. login -> _set_backend).
 _backend_lock: threading.RLock = threading.RLock()
-
-
-def _resolve_http_timeout() -> float:
-    """Return the configured HTTP timeout in seconds.
-
-    Reads ``GARMIN_CLI_HTTP_TIMEOUT`` from the environment.  Invalid or
-    non-positive values are silently ignored and the default (30 s) is used.
-    """
-    return _env_float("GARMIN_CLI_HTTP_TIMEOUT", _DEFAULT_HTTP_TIMEOUT, allow_zero=False)
 
 
 def _apply_timeout(garmin: Garmin) -> None:
@@ -160,13 +157,25 @@ def _surface_refresh_failures(garmin: Garmin) -> None:
 
 _backend: Garmin | None = None
 _garth_home: str | None = None
+# Set by auth.ensure_authenticated when no session works and only the Personal
+# API key is configured. Explicit, not "no backend": resume() publishes a
+# client before its probe passes, and status probes call resume().
+_key_only: bool = False
 
 
-def _require_backend() -> Garmin:
+def _session_client() -> Garmin:
+    """The published session client, even in key-only mode (session probes)."""
     with _backend_lock:
         if _backend is None:
             raise RuntimeError("Garmin backend is not authenticated")
         return _backend
+
+
+def _require_backend() -> Garmin:
+    with _backend_lock:
+        if _key_only:
+            raise SessionRequiredError()
+        return _session_client()
 
 
 def _set_backend(client: Garmin, garth_home: str | None = None) -> None:
@@ -176,16 +185,24 @@ def _set_backend(client: Garmin, garth_home: str | None = None) -> None:
         _garth_home = garth_home
 
 
+def set_key_only(enabled: bool) -> None:
+    """Read through the Personal API key (True) or the login session (False)."""
+    global _key_only
+    with _backend_lock:
+        _key_only = enabled
+
+
 def profile_today() -> date | None:
     """Today in the Garmin profile timezone, or None when it is unknown.
 
-    Best effort: None without an active session, when the profile has no
-    valid timezone, or when the lookup fails. Upstream caches the lookup per
-    client, and clients are rebuilt on auth-probe cache misses, so a failed
-    lookup or a changed profile timezone is picked up by the next client.
+    Best effort: None without an active session (key-only mode included),
+    when the profile has no valid timezone, or when the lookup fails. Upstream
+    caches the lookup per client, and clients are rebuilt on auth-probe cache
+    misses, so a failed lookup or a changed profile timezone is picked up by
+    the next client.
     """
     with _backend_lock:
-        client = _backend
+        client = None if _key_only else _backend
     if client is None:
         return None
     try:
@@ -314,16 +331,27 @@ def save(garth_home: str, client: Garmin) -> None:
         client.client.dump(str(directory))
         secure_token_file(str(directory))
         _set_backend(client, str(directory))
+        set_key_only(False)
     logger.debug("Garmin session saved to %s", garth_home)
 
 
 def connectapi(path: str, *, params: dict[str, Any] | None = None, **kwargs: Any) -> Any:
     """GET *path* on the Garmin Connect API (the old ``garth.connectapi`` surface).
 
-    Writes go through the typed upstream helpers below.
+    In key-only mode the paths the Personal API serves go through it; any
+    other path raises SessionRequiredError. Writes go through the typed
+    upstream helpers below.
     """
-    client = _require_backend()
+    with _backend_lock:  # one decision, so a concurrent mode switch cannot split it
+        client = None if _key_only and personal_api.serves(path) else _require_backend()
+    if client is None:
+        return personal_api.get(path, params=params)
     return client.connectapi(path, params=params, **kwargs)
+
+
+def session_connectapi(path: str, *, params: dict[str, Any] | None = None) -> Any:
+    """GET *path* through the login session even in key-only mode (session probes)."""
+    return _session_client().connectapi(path, params=params)
 
 
 def list_workouts(limit: int) -> list[dict[str, Any]]:
@@ -462,26 +490,6 @@ def delete_activity(activity_id: int | str) -> Any:
     """Use the typed upstream activity-delete helper."""
     client = _require_backend()
     return client.delete_activity(str(activity_id))
-
-
-def get_heart_rates(cdate: str) -> dict[str, Any]:
-    """Use the typed upstream daily-heart-rate helper (displayName-scoped).
-
-    The bare ``/wellness-service/wellness/dailyHeartRate/{day}`` path now
-    403s; upstream scopes the same endpoint under the account displayName.
-    """
-    client = _require_backend()
-    return client.get_heart_rates(cdate)
-
-
-def get_rhr_daily(start: str, end: str) -> list[dict[str, Any]]:
-    """Use the typed upstream resting-HR range helper (displayName-scoped).
-
-    Upstream flattens the wellness-stats payload to ``[{calendarDate, value}]``
-    and drops days without a value; 90 and 366 dates were verified live.
-    """
-    client = _require_backend()
-    return client.get_rhr_daily(start, end)
 
 
 def get_race_predictions() -> dict[str, Any]:

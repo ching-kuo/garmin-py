@@ -45,6 +45,8 @@ For AUTH_MISSING or AUTH_FAILED, relay the error's recovery_hint: Claude
 Desktop users fix the extension's Garmin email and password settings, terminal
 users run `garmin-cli login`, and an unusable Garmin home needs a local fix,
 not a login. Never ask the user to provide a password or token to a tool.
+If login_status shows personal_api_key true while unauthenticated, the reads
+its detail lists still work.
 
 Response contract: list and row-oriented tools return an object with required
 `count` and `rows` keys. Paged responses may also include `total`, `truncated`,

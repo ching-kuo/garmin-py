@@ -1945,25 +1945,6 @@ class TestSerializeBodyBatteryReportsDaily:
         assert serialize_body_battery([{"date": "2026-07-04", "bodyBatteryValuesArray": []}]) == []
 
 
-class TestSerializeStressLiveShape:
-    """Live dailyStress: calendarDate plus epoch-ms [timestamp, level] samples."""
-
-    ITEM = {
-        "calendarDate": "2026-07-04",
-        "avgStressLevel": 31,
-        "maxStressLevel": 90,
-        # Local midnight in UTC+9 is 15:00 UTC on the previous day.
-        "stressValuesArray": [[1783090800000, 25], [1783094400000, 40]],
-    }
-
-    def test_calendar_date_wins_over_epoch_sample(self) -> None:
-        assert serialize_stress(self.ITEM) == [{"date": "2026-07-04", "avg_stress": 31, "max_stress": 90}]
-
-    def test_epoch_sample_without_calendar_date_gives_no_date(self) -> None:
-        item = {key: value for key, value in self.ITEM.items() if key != "calendarDate"}
-        assert serialize_stress(item)[0]["date"] is None
-
-
 def test_workout_detail_tolerates_null_segments() -> None:
     rows = serialize_workout_detail({"workoutId": 1, "workoutName": "X", "workoutSegments": None})
     assert rows[0]["steps"] == []

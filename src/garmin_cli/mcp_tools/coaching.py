@@ -34,13 +34,13 @@ def register_coaching_tools(mcp: MCPServer, config: CliConfig) -> None:
         Baselines use prior calendar days only. The default 9-day daily window
         leaves slack over the 7-sample baseline minimum for days without data
         and is also the maximum ``recent_daily_days``.
-        Default requests are bounded to 24 Garmin calls; a terminal rate limit
-        preserves completed sections and returns ``complete=false`` and
-        ``aborted=true``.
+        A snapshot makes 15 Garmin calls by default and at most 19 (90-day
+        baseline); a terminal rate limit preserves completed sections and
+        returns ``complete=false`` and ``aborted=true``.
         """
         as_of = _parse_date(date, "date") if date is not None else None
         try:
-            budget = validate_snapshot_inputs(baseline_days, recent_daily_days, include_extended_daily_baselines, sports)
+            budget = validate_snapshot_inputs(baseline_days, recent_daily_days, sports)
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
         return _authenticated(

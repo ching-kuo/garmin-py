@@ -15,6 +15,8 @@ import pytest
 from click.testing import CliRunner
 
 from garmin_cli.auth import SessionProbeResult
+from garmin_cli.exceptions import GarminCliError
+from tests.helpers import make_requests_http_error
 from garmin_cli.bearer_token import BEARER_ENV, BEARER_TOKEN_HINT, MIN_BEARER_TOKEN_LENGTH
 from garmin_cli.cli import cli
 from garmin_cli.config import CliConfig
@@ -513,3 +515,69 @@ def test_doctor_cli_missing_token_exits_one(tmp_path: Path) -> None:
     payload = json.loads(result.output)
     token = next(row for row in payload["data"] if row["name"] == "token_store")
     assert token["error_code"] == "AUTH_MISSING"
+
+
+# --- Personal API key ----------------------------------------------------------------
+
+
+def _key_only_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, fast: bool = False) -> dict[str, Any]:
+    monkeypatch.setenv("GARMIN_API_KEY", "key-1")
+    results = run_checks(CliConfig(garth_home=str(tmp_path / "no-home")), fast=fast)
+    return {result.name: result for result in results}
+
+
+def test_key_only_setup_passes_without_a_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: Any
+) -> None:
+    verify = mocker.patch("garmin_cli.doctor.personal_api.verify_key")
+
+    rows = _key_only_rows(tmp_path, monkeypatch)
+
+    verify.assert_called_once_with()
+    assert all(rows[name].ok for name in ("config", "token_store", "session", "personal_api_key"))
+    assert "GARMIN_API_KEY is set" in rows["session"].detail
+    assert rows["personal_api_key"].detail == "GARMIN_API_KEY is set and Garmin accepted it."
+
+
+def test_a_rejected_key_fails_with_a_new_key_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: Any
+) -> None:
+    mocker.patch(
+        "garmin_cli.doctor.personal_api.verify_key",
+        side_effect=GarminCliError("Garmin rejected GARMIN_API_KEY.", "AUTH_FAILED", api_key_rejected=True),
+    )
+
+    check = _key_only_rows(tmp_path, monkeypatch)["personal_api_key"]
+
+    assert (check.ok, check.error_code) == (False, "AUTH_FAILED")
+    assert "personalApiToken" in (check.recovery_hint or "")
+
+
+def test_a_throttled_key_exchange_is_classified_not_raw(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: Any
+) -> None:
+    mocker.patch("garmin_cli.doctor.personal_api.verify_key", side_effect=make_requests_http_error(429))
+
+    check = _key_only_rows(tmp_path, monkeypatch)["personal_api_key"]
+
+    assert (check.ok, check.error_code) == (False, "RATE_LIMITED")
+
+
+def test_fast_reports_the_key_without_verifying_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: Any
+) -> None:
+    verify = mocker.patch("garmin_cli.doctor.personal_api.verify_key")
+
+    check = _key_only_rows(tmp_path, monkeypatch, fast=True)["personal_api_key"]
+
+    verify.assert_not_called()
+    assert check.ok and "not verified" in check.detail
+
+
+def test_an_unset_key_is_optional(tmp_path: Path) -> None:
+    home = tmp_path / "garmin"
+    _secure_home(home)
+
+    check = next(r for r in run_checks(CliConfig(garth_home=str(home)), fast=True) if r.name == "personal_api_key")
+
+    assert check.ok and "not set" in check.detail

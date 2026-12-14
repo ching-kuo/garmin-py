@@ -93,6 +93,7 @@ def test_login_status_structured_content_round_trips(mocker: Any) -> None:
     assert result.structured_content == {
         "authenticated": True,
         "garmin_home": "/tmp/garth",
+        "personal_api_key": False,
     }
 
 

@@ -210,7 +210,7 @@ class TestEnsureAuthenticatedLoginSuccess:
         garth_dir.mkdir(mode=0o700)
 
         mock_garth = MagicMock()
-        mock_garth.connectapi.side_effect = _http_error(401)
+        mock_garth.session_connectapi.side_effect = _http_error(401)
         mocker.patch("garmin_cli.auth.garth", mock_garth)
 
         config = _make_config(
@@ -576,14 +576,14 @@ class TestProbeTtlCache:
         # First call — probe runs and warms cache.
         ensure_authenticated(config)
         assert mock_garth.resume.call_count == 1
-        assert mock_garth.connectapi.call_count == 1
+        assert mock_garth.session_connectapi.call_count == 1
 
         mock_garth.reset_mock()
 
         # Second call — cache hit, no resume, no probe.
         ensure_authenticated(config)
         mock_garth.resume.assert_not_called()
-        mock_garth.connectapi.assert_not_called()
+        mock_garth.session_connectapi.assert_not_called()
 
     def test_token_file_change_from_another_process_re_probes(
         self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -627,7 +627,7 @@ class TestProbeTtlCache:
         mock_garth.reset_mock()
         ensure_authenticated(config)
         assert mock_garth.resume.call_count == 1
-        assert mock_garth.connectapi.call_count == 1
+        assert mock_garth.session_connectapi.call_count == 1
 
     def test_ttl_zero_disables_caching(
         self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -647,7 +647,7 @@ class TestProbeTtlCache:
         ensure_authenticated(config)
 
         assert mock_garth.resume.call_count == 3
-        assert mock_garth.connectapi.call_count == 3
+        assert mock_garth.session_connectapi.call_count == 3
 
     def test_different_garth_home_re_probes(
         self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -672,7 +672,7 @@ class TestProbeTtlCache:
         mock_garth.reset_mock()
         ensure_authenticated(config_b)
         assert mock_garth.resume.call_count == 1
-        assert mock_garth.connectapi.call_count == 1
+        assert mock_garth.session_connectapi.call_count == 1
 
     def test_auth_failure_invalidates_cache(
         self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -692,7 +692,7 @@ class TestProbeTtlCache:
 
         mock_garth = MagicMock()
         # First probe fails with 401.
-        mock_garth.connectapi.side_effect = _http_error(401)
+        mock_garth.session_connectapi.side_effect = _http_error(401)
         mocker.patch("garmin_cli.auth.garth", mock_garth)
         config = _make_config(
             garth_home=str(garth_dir), email="u@t.com", password="p"
@@ -704,20 +704,20 @@ class TestProbeTtlCache:
         mock_garth.login.assert_called_once()
 
         # Next probe succeeds.
-        mock_garth.connectapi.side_effect = None
+        mock_garth.session_connectapi.side_effect = None
         mock_garth.reset_mock()
 
         # Second call — resume+probe runs, cache warms.
         ensure_authenticated(config)
         assert mock_garth.resume.call_count == 1
-        assert mock_garth.connectapi.call_count == 1
+        assert mock_garth.session_connectapi.call_count == 1
 
         mock_garth.reset_mock()
 
         # Third call — cache hit, zero I/O.
         ensure_authenticated(config)
         mock_garth.resume.assert_not_called()
-        mock_garth.connectapi.assert_not_called()
+        mock_garth.session_connectapi.assert_not_called()
 
         # Manually invalidate (mirrors what garth_home change would do).
         auth_module._invalidate_probe_cache(str(garth_dir))
@@ -726,7 +726,7 @@ class TestProbeTtlCache:
         # Fourth call — no cache → resume+probe again.
         ensure_authenticated(config)
         assert mock_garth.resume.call_count == 1
-        assert mock_garth.connectapi.call_count == 1
+        assert mock_garth.session_connectapi.call_count == 1
 
     def test_login_invalidates_cache(
         self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -751,7 +751,7 @@ class TestProbeTtlCache:
         # After invalidation a fresh call must resume+probe.
         ensure_authenticated(config)
         assert mock_garth.resume.call_count == 1
-        assert mock_garth.connectapi.call_count == 1
+        assert mock_garth.session_connectapi.call_count == 1
 
     def test_probe_not_recorded_on_probe_failure(
         self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -762,7 +762,7 @@ class TestProbeTtlCache:
         garth_dir.mkdir(mode=0o700)
 
         mock_garth = MagicMock()
-        mock_garth.connectapi.side_effect = _http_error(401)
+        mock_garth.session_connectapi.side_effect = _http_error(401)
         mocker.patch("garmin_cli.auth.garth", mock_garth)
 
         config = _make_config(
@@ -771,7 +771,7 @@ class TestProbeTtlCache:
         ensure_authenticated(config)  # probe fails → login
 
         mock_garth.reset_mock()
-        mock_garth.connectapi.side_effect = None  # next probe succeeds
+        mock_garth.session_connectapi.side_effect = None  # next probe succeeds
         ensure_authenticated(config)
         # Must re-probe (cache was not populated from the failed probe).
         assert mock_garth.resume.call_count == 1
@@ -794,7 +794,7 @@ class TestProbeTtlCache:
 
         # Patch resume and connectapi to fail — they must not be called.
         mock_garth.resume.side_effect = Exception("should not be called")
-        mock_garth.connectapi.side_effect = Exception("should not be called")
+        mock_garth.session_connectapi.side_effect = Exception("should not be called")
 
         result = ensure_authenticated(config)
         assert result is None  # no exception raised
@@ -848,7 +848,7 @@ class TestProbeSessionStatusReadOnly:
         probe_session_status(_make_config(garth_home=str(tmp_path)))
 
         mock_garth.resume.assert_called_once_with(str(tmp_path), read_only=True)
-        mock_garth.connectapi.assert_called_once()
+        mock_garth.session_connectapi.assert_called_once()
 
     def test_symlinked_home_fails_without_touching_backend(
         self, mocker: Any, tmp_path: Path

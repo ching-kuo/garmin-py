@@ -11,6 +11,7 @@ import click
 from click.core import ParameterSource
 
 from garmin_cli import backend as garth
+from garmin_cli import personal_api
 from garmin_cli.auth import _persist_session, _secure_directory, resume_and_probe
 from garmin_cli.backend import PendingMFA
 from garmin_cli.commands import _options
@@ -172,11 +173,12 @@ def login_status(ctx: click.Context) -> None:
     # 5xx, network and filesystem errors raise (exit 1). Pass the module-level
     # garth so tests can patch it here without also patching auth.garth.
     authenticated = resume_and_probe(garmin_home, garth, read_only=True)
+    key_set = personal_api.api_key() is not None
 
-    record = {"authenticated": authenticated, "garmin_home": garmin_home}
+    record = {"authenticated": authenticated, "garmin_home": garmin_home, "personal_api_key": key_set}
 
     if output_format != "table":
-        render_output(output_format, "login status", [record], _COLUMNS_SESSION)
+        render_output(output_format, "login status", [record], (*_COLUMNS_SESSION, "personal_api_key"))
         return
 
     if authenticated:
@@ -185,6 +187,8 @@ def login_status(ctx: click.Context) -> None:
         click.echo(
             f"Not logged in. No token store found at: {tokenstore_path(garmin_home)}"
         )
+        if key_set and not (config.email and config.password):  # credentials would log in instead
+            click.echo(personal_api.KEY_ONLY_NOTE)
 
 
 def _delete_token_file(token_file: Path) -> bool:

@@ -111,7 +111,7 @@ def test_sleep_template_cold_start_uses_probe_resumed_backend(
     home = tmp_path / "garth"
     home.mkdir(mode=0o700)
     (home / "garmin_tokens.json").write_text("{}")
-    sleep = [{"dailySleepDTO": {"calendarDate": "2026-01-01", "sleepTimeSeconds": 28800}}]
+    sleep = [{"calendarDate": "2026-01-01", "sleepTimeSeconds": 28800}]
 
     class _FakeGarmin:
         def __init__(self, **_kwargs: Any) -> None:
@@ -121,7 +121,7 @@ def test_sleep_template_cold_start_uses_probe_resumed_backend(
             return None, None
 
         def connectapi(self, path: str, **_kwargs: Any) -> Any:
-            return sleep if "dailySleeps" in path else {}
+            return sleep if "dailySleepSummariesByDate" in path else {}
 
     monkeypatch.setattr(backend, "Garmin", _FakeGarmin)
     monkeypatch.setattr(backend, "_apply_timeout", lambda _client: None)

@@ -19,10 +19,8 @@ RECORDABLE_BACKEND_FUNCTIONS: tuple[str, ...] = (
     "get_activity_hr_in_timezones",
     "get_activity_typed_splits",
     "get_activity_types",
-    "get_heart_rates",
     "get_personal_records",
     "get_race_predictions",
-    "get_rhr_daily",
     "get_workout",
     "list_workouts",
 )
@@ -45,7 +43,7 @@ _IDENTITY_FRAGMENTS = (
     "longitude",
     "profileimageurl",
 )
-_SECRET_FRAGMENTS = ("token", "password", "secret")
+_SECRET_FRAGMENTS = ("token", "password", "secret", "apikey", "api_key", "authorization")
 _SLUG_RE = re.compile(r"[^a-zA-Z0-9._=-]+")
 _NUMERIC_PATH_SEGMENT = re.compile(r"(?<=/)\d+(?=/|$)")
 

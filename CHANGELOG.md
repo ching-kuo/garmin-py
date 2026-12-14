@@ -2,7 +2,23 @@
 
 ## [Unreleased]
 
+### Added
+
+- Garmin Personal API key support (`GARMIN_API_KEY`): with no working login session and no `GARMIN_EMAIL` / `GARMIN_PASSWORD`, reads Garmin's official read-only Personal API covers (sleep, HRV, stress, resting HR, SpO2, weight, steps, body battery, daily summaries, activity list and summaries, VO2 max, HR zones) work through the key; everything else fails with `AUTH_MISSING` saying a login is needed, and `report_snapshot` / `coach_snapshot` list those sections as unavailable with reason `requires_session`. A logged-in setup is unchanged. `doctor` / `server_doctor` gain a `personal_api_key` check (and treat a missing session as fine when a key is set), and `login status` / MCP `login_status` report `personal_api_key`. See the README's "Garmin Personal API key" section.
+
+### Changed
+
+- Stress, resting HR, SpO2 and weight read the paths the Personal API also serves, so they work with a key and a login alike. Stress and resting HR come from one daily-summaries request instead of one request per day (stress) or the displayName-scoped resting-HR series; weight comes from `weight/range` (each day's latest weigh-in, as before); SpO2 from `daily/spo2acclimation/{date}`. Values were verified equal to the old sources over 30 days (90 for weight) on a live account.
+- `coach_snapshot` / `coach snapshot` make 15 Garmin data requests by default (was 24) because stress is one request; a 90-day baseline makes 19. Extended daily baselines cost no extra requests and are no longer rejected for exceeding the former 24-request cap. `recent_daily_days` still accepts 1-9.
+- `login status --format csv` has a third column, `personal_api_key`.
+- `requests>=2.33.0` is a direct dependency (it was already installed through garminconnect).
+
 ### Fixed
+
+- `health sleep` (CLI, MCP `health_sleep`, `garmin://health/sleep/{date}`, `report_snapshot`, `coach_snapshot`) returns only the requested dates. Garmin's `wellness/dailySleeps` endpoint started ignoring the range and returning about a year of nights; sleep now reads `sleep-service/sleep/dailySleepSummariesByDate`, which honours it. Rows are now oldest first (the old endpoint returned newest first); their columns are unchanged.
+- Body battery ranges longer than 31 days no longer fail with `INVALID_INPUT`: Garmin answers 400 above 31 dates, so body battery and sleep are read in 31-date windows (one request each per 31 days of a `coach_snapshot` baseline). `coach_snapshot` with `baseline_days` above 30 now works.
+- A Garmin response whose compressed body cannot be decoded reports `NETWORK_ERROR` after the usual retries, like a broken chunked response, instead of an unclassified internal error.
+- SpO2 rows (`health spo2`, MCP `health_spo2`, `coach_snapshot`) have their `date` again: Garmin's payload has `calendarDate`, not the `dateTime` the rows were read from, so the date was always null.
 
 - `workout create`/`update` with a `repeat` step no longer fail with `INVALID_INPUT`. Garmin rejects repeat groups without `stepType` and `numberOfIterations` and expects `stepOrder` to run sequentially through repeat children (with a shared `childStepId`); the builder now emits all three, matching what Garmin Connect's own editor sends.
 - `workout get` no longer reports `invalid_repeat_count` for repeat groups read back from Garmin, which returns the iteration count as a float (`4.0`). The count is now read from `numberOfIterations`, so such workouts expose a `write_projection` again.

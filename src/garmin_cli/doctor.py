@@ -10,12 +10,13 @@ from importlib import metadata
 from pathlib import Path
 from typing import Callable
 
+from garmin_cli import personal_api
 from garmin_cli.auth import probe_session_status
 from garmin_cli.config import GARTH_HOME_HINT, CliConfig, garth_home_ignored
 from garmin_cli.error_contracts import error_contract
 from garmin_cli.bearer_token import BEARER_ENV, validate_bearer_token
 from garmin_cli.read_only import READ_ONLY_ENV, READ_ONLY_FALSE, READ_ONLY_TRUE
-from garmin_cli.exceptions import GarminCliError
+from garmin_cli.exceptions import GarminCliError, extract_status_code, failure_kind, upstream_error
 from garmin_cli.token_store import (
     TOKEN_FILE_NAME,
     expand_garmin_home,
@@ -59,6 +60,15 @@ def _failure(name: str, detail: str, error_code: str, hint: str | None = None) -
 
 def _has_env_credentials(config: CliConfig) -> bool:
     return bool(config.email and config.password)
+
+
+def _no_session_needed(config: CliConfig) -> str | None:
+    """Why a missing Garmin home, token store or session is not a failure, if it is not."""
+    if _has_env_credentials(config):
+        return _ENV_CREDENTIALS
+    if personal_api.api_key() is not None:
+        return personal_api.KEY_ONLY_NOTE
+    return None
 
 
 def _installed_version(distribution: str) -> str | None:
@@ -107,10 +117,8 @@ def check_config(config: CliConfig) -> CheckResult:
         )
         return _failure("config", exc.error, exc.error_code, hint)  # names the offending link
     if not path.exists():
-        if _has_env_credentials(config):
-            return CheckResult(
-                "config", True, f"Garmin home {shown} does not exist yet; {_ENV_CREDENTIALS}"
-            )
+        if note := _no_session_needed(config):
+            return CheckResult("config", True, f"Garmin home {shown} does not exist yet; {note}")
         return _failure(
             "config",
             f"Garmin home {shown} does not exist.",
@@ -153,8 +161,8 @@ def check_token_store(config: CliConfig) -> CheckResult:
     path = expand_garmin_home(config.garth_home)
     try:
         result = _check_token_store(path)
-        if result.error_code == "AUTH_MISSING" and _has_env_credentials(config):
-            return CheckResult("token_store", True, f"No token store yet; {_ENV_CREDENTIALS}")
+        if result.error_code == "AUTH_MISSING" and (note := _no_session_needed(config)):
+            return CheckResult("token_store", True, f"No token store yet; {note}")
         return result
     except OSError:
         return _failure(
@@ -252,9 +260,27 @@ def check_session(config: CliConfig) -> CheckResult:
     detail = f"{probe.detail} Probe latency: {probe.latency_ms:.1f} ms."
     if probe.authenticated:
         return CheckResult("session", True, detail)
-    if probe.error_code == "AUTH_MISSING" and _has_env_credentials(config):
-        return CheckResult("session", True, f"{detail} {_ENV_CREDENTIALS}")
+    if probe.error_code == "AUTH_MISSING" and (note := _no_session_needed(config)):
+        return CheckResult("session", True, f"{detail} {note}")
     return _failure("session", detail, probe.error_code or "AUTH_FAILED")
+
+
+def check_personal_api_key(_config: CliConfig, *, fast: bool = False) -> CheckResult:
+    """Whether GARMIN_API_KEY is set and, unless *fast*, whether Garmin accepts it."""
+    env = personal_api.API_KEY_ENV
+    if personal_api.api_key() is None:
+        return CheckResult("personal_api_key", True, f"{env} is not set (optional).")
+    if fast:
+        return CheckResult("personal_api_key", True, f"{env} is set; not verified (--fast).")
+    try:
+        personal_api.verify_key()
+    except Exception as exc:  # the exchange runs outside _retry_loop: classify it here
+        error = exc if isinstance(exc, GarminCliError) else upstream_error(failure_kind(exc), extract_status_code(exc))
+        if error is None:
+            raise
+        hint = personal_api.KEY_REJECTED_HINT if error.api_key_rejected else None
+        return _failure("personal_api_key", error.error, error.error_code, hint)
+    return CheckResult("personal_api_key", True, f"{env} is set and Garmin accepted it.")
 
 
 def check_write_surface(_config: CliConfig, read_only: bool | None = None) -> CheckResult:
@@ -309,6 +335,7 @@ _CHECKS: tuple[Callable[[CliConfig], CheckResult], ...] = (
     check_legacy_garth,
     check_mcp_extra,
     check_session,
+    check_personal_api_key,
     check_write_surface,
 )
 
@@ -332,7 +359,12 @@ def run_checks(
             results.append(CheckResult("session", True, "Skipped network probe (--fast)."))
             continue
         try:
-            results.append(check_write_surface(config, read_only) if check is check_write_surface else check(config))
+            if check is check_write_surface:
+                results.append(check_write_surface(config, read_only))
+            elif check is check_personal_api_key:
+                results.append(check_personal_api_key(config, fast=fast))
+            else:
+                results.append(check(config))
         except Exception:
             results.append(
                 _failure(

@@ -16,6 +16,22 @@ from garmin_cli.exceptions import GarminCliError  # noqa: E402
 from garmin_cli.mcp_server import create_mcp_server  # noqa: E402
 from tests.test_mcp_tools.support import _call, _config, _tool_annotations  # noqa: E402
 
+_READS = (
+    "get_sleep", "get_hrv", "get_body_battery_range", "get_steps_range", "get_weight", "list_activities",
+    "get_resting_hr_range", "get_stress_range", "get_training_readiness_range", "get_spo2", "get_training_status",
+)
+
+
+def _stub_reads(
+    mocker: Any, rows: list[dict[str, Any]] | None = None, *, calendar_pages: int = 2, skip: tuple[str, ...] = ()
+) -> None:
+    """Authenticate and stub every snapshot read but *skip*; patch a read again to override it."""
+    mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
+    for name in _READS:
+        if name not in skip:
+            mocker.patch(f"garmin_cli.services.coaching_snapshot.{name}", return_value=rows or [])
+    mocker.patch("garmin_cli.services.coaching_snapshot.get_calendar_range_counted", return_value=([], calendar_pages))
+
 
 class TestCoachSnapshot:
     def test_read_only_annotation(self) -> None:
@@ -53,31 +69,46 @@ class TestCoachSnapshot:
         body_battery.assert_not_called()
 
     def test_completed_requests_counts_calendar_pages_actually_read(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        for name in (
-            "get_sleep", "get_hrv", "get_body_battery_range", "get_steps_range", "get_weight",
-            "list_activities", "get_resting_hr_range", "get_stress_range",
-            "get_stress", "get_training_readiness_range", "get_spo2", "get_training_status",
-        ):
-            mocker.patch(f"garmin_cli.services.coaching_snapshot.{name}", return_value=[])
         # The seven-date window fit in one calendar week: one page plus the lookup.
-        mocker.patch("garmin_cli.services.coaching_snapshot.get_calendar_range_counted", return_value=([], 2))
+        _stub_reads(mocker, calendar_pages=2)
 
         result = _call(create_mcp_server(_config()), "coach_snapshot", {"date": "2026-07-13"})
 
         # 6 ranged reads + resting-HR range and current-day fill (charged as
-        # 2) + 9+1 stress days + readiness, SpO2, status + 2 calendar requests.
-        assert result["provenance"]["estimated_requests"] == 24
-        assert result["provenance"]["completed_requests"] == 23
+        # 2) + one stress range + readiness, SpO2, status + 2 calendar requests.
+        assert result["provenance"]["estimated_requests"] == 15
+        assert result["provenance"]["completed_requests"] == 14
+
+    def test_stress_is_one_range_request_split_into_current(self, mocker: Any) -> None:
+        _stub_reads(mocker)
+        days = [Date(2026, 7, 6 + offset) for offset in range(9)]
+        stress = mocker.patch(
+            "garmin_cli.services.coaching_snapshot.get_stress_range",
+            return_value=[{"calendarDate": day.isoformat(), "avgStressLevel": 30} for day in days]
+            + [{"calendarDate": "2026-07-15", "avgStressLevel": 0}],
+        )
+
+        result = _call(create_mcp_server(_config()), "coach_snapshot", {"date": "2026-07-15"})
+
+        stress.assert_called_once_with(Date(2026, 7, 6), Date(2026, 7, 15))
+        signal = next(s for s in result["recovery"]["signals"] if s["signal"] == "stress")
+        assert (signal["current_value"], signal["current_value_date"]) == (0, "2026-07-15")
+        assert (signal["sample_count"], signal["baseline_median"]) == (9, 30)
+
+    def test_stress_with_only_todays_row_reports_prior_days_no_data(self, mocker: Any) -> None:
+        _stub_reads(mocker)
+        mocker.patch(
+            "garmin_cli.services.coaching_snapshot.get_stress_range",
+            return_value=[{"calendarDate": "2026-07-15", "avgStressLevel": 25}],
+        )
+
+        result = _call(create_mcp_server(_config()), "coach_snapshot", {"date": "2026-07-15"})
+
+        assert {"section": "stress", "reason": "no_data"} in result["unavailable"]
+        assert not any(entry["section"] == "current_stress" for entry in result["unavailable"])
 
     def test_resting_hr_is_one_range_request_split_into_current(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        for name in (
-            "get_sleep", "get_hrv", "get_body_battery_range", "get_steps_range", "get_weight",
-            "list_activities", "get_stress_range", "get_stress", "get_spo2", "get_training_status",
-        ):
-            mocker.patch(f"garmin_cli.services.coaching_snapshot.{name}", return_value=[])
-        mocker.patch("garmin_cli.services.coaching_snapshot.get_calendar_range_counted", return_value=([], 2))
+        _stub_reads(mocker)
         days = [Date(2026, 7, 6 + offset) for offset in range(10)]
         rhr = mocker.patch(
             "garmin_cli.services.coaching_snapshot.get_resting_hr_range",
@@ -100,14 +131,7 @@ class TestCoachSnapshot:
 
     @pytest.mark.parametrize("code", ["NOT_FOUND", "SERVER_ERROR"])
     def test_failed_resting_hr_range_also_reports_the_current_value(self, mocker: Any, code: str) -> None:
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        for name in (
-            "get_sleep", "get_hrv", "get_body_battery_range", "get_steps_range", "get_weight",
-            "list_activities", "get_stress_range", "get_stress", "get_training_readiness_range",
-            "get_spo2", "get_training_status",
-        ):
-            mocker.patch(f"garmin_cli.services.coaching_snapshot.{name}", return_value=[{"calendarDate": "2026-07-15"}])
-        mocker.patch("garmin_cli.services.coaching_snapshot.get_calendar_range_counted", return_value=([], 2))
+        _stub_reads(mocker, [{"calendarDate": "2026-07-15"}])
         mocker.patch(
             "garmin_cli.services.coaching_snapshot.get_resting_hr_range",
             side_effect=GarminCliError("gone", code),
@@ -119,14 +143,7 @@ class TestCoachSnapshot:
         assert {"resting_hr", "current_resting_hr"} <= {entry["section"] for entry in failures}
 
     def test_resting_hr_without_a_current_row_reports_current_no_data(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        for name in (
-            "get_sleep", "get_hrv", "get_body_battery_range", "get_steps_range", "get_weight",
-            "list_activities", "get_stress_range", "get_stress", "get_training_readiness_range",
-            "get_spo2", "get_training_status",
-        ):
-            mocker.patch(f"garmin_cli.services.coaching_snapshot.{name}", return_value=[{"calendarDate": "2026-07-15"}])
-        mocker.patch("garmin_cli.services.coaching_snapshot.get_calendar_range_counted", return_value=([], 2))
+        _stub_reads(mocker, [{"calendarDate": "2026-07-15"}])
         mocker.patch(
             "garmin_cli.services.coaching_snapshot.get_resting_hr_range",
             return_value=[{"calendarDate": "2026-07-14", "restingHeartRate": 50}],
@@ -138,14 +155,7 @@ class TestCoachSnapshot:
         assert not any(entry["section"] == "resting_hr" for entry in result["unavailable"])
 
     def test_missing_current_resting_hr_is_not_backfilled_from_prior_days(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        for name in (
-            "get_sleep", "get_hrv", "get_body_battery_range", "get_steps_range", "get_weight",
-            "list_activities", "get_stress_range", "get_stress", "get_training_readiness_range",
-            "get_spo2", "get_training_status",
-        ):
-            mocker.patch(f"garmin_cli.services.coaching_snapshot.{name}", return_value=[])
-        mocker.patch("garmin_cli.services.coaching_snapshot.get_calendar_range_counted", return_value=([], 2))
+        _stub_reads(mocker)
         mocker.patch(
             "garmin_cli.services.coaching_snapshot.get_resting_hr_range",
             return_value=[
@@ -162,14 +172,7 @@ class TestCoachSnapshot:
     def test_timed_out_section_is_recorded_and_snapshot_completes(
         self, mocker: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        for name in (
-            "get_sleep", "get_body_battery_range", "get_steps_range", "get_weight",
-            "list_activities", "get_resting_hr_range", "get_stress_range",
-            "get_stress", "get_training_readiness_range", "get_spo2", "get_training_status",
-        ):
-            mocker.patch(f"garmin_cli.services.coaching_snapshot.{name}", return_value=[])
-        mocker.patch("garmin_cli.services.coaching_snapshot.get_calendar_range_counted", return_value=([], 3))
+        _stub_reads(mocker, calendar_pages=3, skip=("get_hrv",))
         # The real get_hrv runs; its transport times out on every attempt.
         mocker.patch(
             "garmin_cli.endpoints.health.garth.connectapi",
@@ -191,17 +194,20 @@ class TestCoachSnapshot:
             }
         ]
 
-    def test_extended_baseline_above_budget_fails_before_auth(self, mocker: Any) -> None:
-        auth = mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        server = create_mcp_server(_config())
+    def test_extended_daily_baselines_cost_no_extra_requests(self, mocker: Any) -> None:
+        # Stress used to cost one request per day, which pushed extended
+        # baselines over the cap; it is one range request now.
+        _stub_reads(mocker)
+        stress = mocker.patch("garmin_cli.services.coaching_snapshot.get_stress_range", return_value=[])
 
-        with pytest.raises(Exception, match="request budget"):
-            _call(
-                server,
-                "coach_snapshot",
-                {"date": "2026-07-15", "include_extended_daily_baselines": True},
-            )
-        auth.assert_not_called()
+        result = _call(
+            create_mcp_server(_config()),
+            "coach_snapshot",
+            {"date": "2026-07-15", "include_extended_daily_baselines": True},
+        )
+
+        stress.assert_called_once_with(Date(2026, 6, 17), Date(2026, 7, 15))
+        assert result["provenance"]["estimated_requests"] == 15
 
     def test_steps_window_is_capped_at_28_dates(self, mocker: Any) -> None:
         """Garmin's daily-steps endpoint 400s on spans wider than 28 dates."""

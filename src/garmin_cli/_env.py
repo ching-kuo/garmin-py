@@ -20,3 +20,15 @@ def _env_float(name: str, default: float, *, allow_zero: bool = True) -> float:
         except ValueError:
             pass
     return default
+
+
+_DEFAULT_HTTP_TIMEOUT: float = 30.0
+
+
+def _resolve_http_timeout() -> float:
+    """Return the configured HTTP timeout in seconds (both Garmin transports).
+
+    Reads ``GARMIN_CLI_HTTP_TIMEOUT`` from the environment.  Invalid or
+    non-positive values are silently ignored and the default (30 s) is used.
+    """
+    return _env_float("GARMIN_CLI_HTTP_TIMEOUT", _DEFAULT_HTTP_TIMEOUT, allow_zero=False)

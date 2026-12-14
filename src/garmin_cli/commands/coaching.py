@@ -40,7 +40,7 @@ def snapshot_cmd(
     reject_csv(ctx, "coach snapshot is nested and cannot be rendered as CSV; use --json.")
     sport_list = list(sports) or None
     try:
-        budget = validate_snapshot_inputs(baseline_days, recent_daily_days, include_extended_daily_baselines, sport_list)
+        budget = validate_snapshot_inputs(baseline_days, recent_daily_days, sport_list)
     except ValueError as exc:
         raise click.UsageError(str(exc)) from exc
     ensure_authenticated(ctx.obj["config"])

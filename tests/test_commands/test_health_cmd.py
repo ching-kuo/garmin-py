@@ -310,13 +310,13 @@ class TestWeightCommand:
         (
             "stress",
             "get_stress_range",
-            [{"stressValuesArray": [["2026-03-11T08:00:00", 25]], "avgStressLevel": 35, "maxStressLevel": 72}],
+            [{"calendarDate": "2026-03-11", "avgStressLevel": 35, "maxStressLevel": 72}],
             {"date": "2026-03-11", "avg_stress": 35, "max_stress": 72},
         ),
         (
             "spo2",
             "get_spo2_range",
-            [{"dateTime": "2026-03-11", "averageSpO2": 97, "lowestSpO2": 93}],
+            [{"calendarDate": "2026-03-11", "averageSpO2": 97, "lowestSpO2": 93}],
             {"date": "2026-03-11", "avg_spo2": 97, "lowest_spo2": 93},
         ),
         (

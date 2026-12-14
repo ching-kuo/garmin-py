@@ -103,12 +103,26 @@ garmin-cli health sleep --days 1
 | `GARMIN_EMAIL` | — | Account email for credential-based login |
 | `GARMIN_PASSWORD` | — | Account password for credential-based login |
 | `GARMIN_MFA_CODE` | — | MFA code for a non-interactive `garmin-cli login`; must be valid for the new challenge (authenticator app), so emailed/SMS codes need an interactive login |
+| `GARMIN_API_KEY` | — | Garmin Personal API key; read-only access when there is no login session (see below) |
 | `GARMIN_CLI_HTTP_TIMEOUT` | `30` | HTTP request timeout in seconds (float); invalid or non-positive values fall back to `30` |
 | `GARMIN_CLI_RETRY_DELAYS` | `2,4,8` | Comma-separated retry delay sequence in seconds (e.g. `1,2,4`); invalid values fall back to `2,4,8` |
 | `GARMIN_CLI_AUTH_PROBE_TTL` | `600` | Seconds to cache a successful auth probe in the MCP server (float); `0` disables caching and probes on every call |
 | `GARMIN_CLI_DAILY_CALL_DELAY` | `0.5` | Delay in seconds (float) between request submissions for endpoints that fan out one request per day (e.g. `endurance-score`) and for the workout-template reads of `training_plan_preview` / `training_plan_apply`; invalid or negative values fall back to `0.5` |
 | `GARMIN_MCP_READ_ONLY` | unset | `1`/`true` starts `mcp-server` without write tools (same as `--read-only`) |
 | `GARMIN_CLI_FETCH_CONCURRENCY` | `4` | Worker cap for concurrent fan-out fetches (per-day ranges, report snapshot sections, multisport children, `training_plan_preview` / `training_plan_apply` workout-template reads); invalid or non-positive values fall back to `4` |
+
+### Garmin Personal API key (read-only, no login)
+
+Garmin's official [Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-api/) gives read-only access to your own data with an API key instead of a login. Create a key at [connect.garmin.com/app/settings/personalApiToken](https://connect.garmin.com/app/settings/personalApiToken) (it is shown once and expires after 30 to 365 days) and export it:
+
+```bash
+export GARMIN_API_KEY="your-personal-api-key"
+garmin-cli health sleep --days 7
+```
+
+The key is used only when there is no working login session and no `GARMIN_EMAIL` / `GARMIN_PASSWORD` to log in with; a logged-in setup behaves exactly as before. In this key-only mode these reads work: sleep, HRV, stress, resting heart rate, SpO2, weight, steps, body battery, daily summaries, the activity list and single activities (`activity get`, including `--detail`, but not `--laps`), VO2 max, and heart-rate zones (power zones need a login). Activity rows have no `workout_id`, which the key's payload omits. Everything else, including every write, laps, weather, training status and readiness, workouts, the calendar, devices and the MCP resources, fails with `AUTH_MISSING` saying a login is needed; `report_snapshot` and `coach_snapshot` list those sections in `unavailable` with reason `requires_session`. Without a session the profile timezone is unknown, so "today" is the computer's date. A rejected or expired key fails with `AUTH_FAILED` and a hint to create a new one.
+
+The key is exchanged for a 24-hour token kept in memory only; neither is written to disk or logged. Garmin has not published rate limits for the Personal API. The key and any saved login must belong to the same Garmin account. `garmin-cli` does not read `.env` files, so the variable must be exported.
 
 ### Custom session directory
 
@@ -130,7 +144,7 @@ garmin-cli doctor
 garmin-cli doctor --fast --format json  # skip the live session probe
 ```
 
-The checks cover Python, the installed garmin-py and garminconnect versions, configuration, token-store layout and permissions (0700 directory; `garmin_tokens.json` a regular file, not a symlink, with mode 600), leftover pre-3.0 `GARTH_HOME` / `~/.garth` settings (informational only), the optional MCP install (mcp >=2.2.0,<3), the authenticated session, and MCP write-surface binding. With `GARMIN_EMAIL` and `GARMIN_PASSWORD` set, a missing Garmin home, token store, or session passes (the credentials are not verified until a command signs in). Each failed check carries a specific recovery hint (for example the permission mode to set). Paths are home-relative where possible, and credentials are never included. MCP clients can run the same non-interactive checks with the read-only `server_doctor` tool.
+The checks cover Python, the installed garmin-py and garminconnect versions, configuration, token-store layout and permissions (0700 directory; `garmin_tokens.json` a regular file, not a symlink, with mode 600), leftover pre-3.0 `GARTH_HOME` / `~/.garth` settings (informational only), the optional MCP install (mcp >=2.2.0,<3), the authenticated session, the Personal API key, and MCP write-surface binding. With `GARMIN_EMAIL` and `GARMIN_PASSWORD` set, a missing Garmin home, token store, or session passes (the credentials are not verified until a command signs in); with only `GARMIN_API_KEY` set it passes too, and the key check asks Garmin to accept the key (`--fast` only reports whether it is set). Each failed check carries a specific recovery hint (for example the permission mode to set). Paths are home-relative where possible, and credentials are never included. MCP clients can run the same non-interactive checks with the read-only `server_doctor` tool.
 
 ## Output Formats
 
@@ -204,11 +218,11 @@ garmin-cli --json coach snapshot [--date DATE] [--baseline-days N] [--recent-dai
                                   [--include-extended-daily-baselines] [--sport TYPE]...
 ```
 
-The default snapshot uses the 28 prior days for ranged signals and activities, nine prior days plus the current date for resting HR (one range request, plus one per-day request for the current date when the range has no value for it) and stress (one request per day), leaving slack over the seven-sample baseline minimum for days without data, and at most 24 upstream requests (resting HR is charged as two; the calendar costs up to three: the seven-day plan window can span two weekly pages, plus the by-period schedule lookup that catches Garmin Coach sessions). `--recent-daily-days` accepts 1-9, the most that fits the cap. The cap counts Garmin data requests only: the session check or login, the profile-timezone lookup, and retries are extra. `provenance.completed_requests` reports the data requests that completed sections actually made (one fewer calendar page when the window fits in one week). Baseline medians exclude the current date and require seven valid samples; the resting-HR and stress signals report the shorter daily window they were actually fetched over. Missing and stale values remain explicit in `data_quality`; the server returns neutral facts and does not assign a proprietary readiness score or decide whether a workout is safe.
+The default snapshot uses the 28 prior days for ranged signals and activities, and nine prior days plus the current date for resting HR (one range request, plus one per-day request for the current date when the range has no value for it) and stress (one range request), leaving slack over the seven-sample baseline minimum for days without data. It makes 15 upstream requests (resting HR is charged as two; the calendar costs up to three: the seven-day plan window can span two weekly pages, plus the by-period schedule lookup that catches Garmin Coach sessions); sleep and body battery cost one more request each per further 31 days of baseline, so a 90-day baseline makes 19, the most any valid input makes. `--recent-daily-days` accepts 1-9. These counts are Garmin data requests only: the session check or login, the profile-timezone lookup, and retries are extra. `provenance.completed_requests` reports the data requests that completed sections actually made (one fewer calendar page when the window fits in one week). Baseline medians exclude the current date and require seven valid samples; the resting-HR and stress signals report the shorter daily window they were actually fetched over. Missing and stale values remain explicit in `data_quality`; the server returns neutral facts and does not assign a proprietary readiness score or decide whether a workout is safe.
 
 `--json` wraps the snapshot in the standard envelope (`data[0]` is the snapshot). Table output shows the recovery signals only, with a note pointing to `--json` for the other sections; `--format csv` is rejected with `INVALID_INPUT`.
 
-Extended daily baselines are rejected if their estimated cost exceeds the 24-request cap. A terminal rate limit stops further Garmin calls while preserving completed sections with `complete: false` and `aborted: true`.
+Extended daily baselines cost no extra requests. A terminal rate limit stops further Garmin calls while preserving completed sections with `complete: false` and `aborted: true`.
 
 ### Activities
 

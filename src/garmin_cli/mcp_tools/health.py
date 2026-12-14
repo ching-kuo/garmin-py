@@ -84,7 +84,7 @@ def register_health_tools(mcp: MCPServer, config: CliConfig) -> None:
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     def health_stress(start_date: str | None = None, end_date: EndDate = None, days: Days = None) -> Envelope:
-        """Get stress data for a date range (YYYY-MM-DD). Returns date, avg_stress, max_stress. Note: large ranges may be slow (one API call per day)."""
+        """Get stress data for a date range (YYYY-MM-DD). Returns date, avg_stress, max_stress."""
         window = _date_window(start_date, end_date, days)
         return _run_tool(config, lambda: get_stress_range(*window()), serialize_stress)
 

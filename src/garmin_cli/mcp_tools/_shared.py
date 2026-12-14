@@ -26,8 +26,9 @@ from garmin_cli.endpoints._base import (
     _resolve_retry_delays,
 )
 from garmin_cli.error_contracts import error_contract
-from garmin_cli.exceptions import GarminCliError
+from garmin_cli.exceptions import GarminCliError, SessionRequiredError
 from garmin_cli.mcp_tools._schemas import Envelope
+from garmin_cli.personal_api import KEY_REJECTED_HINT
 from garmin_cli.workout_schema import is_positive_id
 
 _MAX_LIMIT = 100
@@ -156,6 +157,7 @@ def mcp_recovery_hint(
     *,
     local_config: bool = False,
     mfa_rejected: bool = False,
+    api_key_rejected: bool = False,
     retry_after_seconds: float | None = None,
 ) -> str:
     """Recovery hint for MCP callers (the manifest's error inventory uses it too)."""
@@ -163,6 +165,8 @@ def mcp_recovery_hint(
         hint = _LOCAL_CONFIG_HINT
     elif mfa_rejected:
         hint = _MFA_REJECTED_HINT
+    elif api_key_rejected:
+        hint = KEY_REJECTED_HINT
     elif error_code in ("AUTH_MISSING", "AUTH_FAILED"):
         hint = _MCP_LOGIN_HINT
     else:
@@ -182,6 +186,7 @@ def _error_text(exc: GarminCliError) -> str:
         exc.error_code,
         local_config=exc.local_config,
         mfa_rejected=exc.mfa_rejected,
+        api_key_rejected=exc.api_key_rejected,
         retry_after_seconds=retry_after_seconds,
     )
     # MCP's ToolError is text-only in the bundled SDK. A JSON object in that
@@ -233,10 +238,12 @@ def _validation_envelope(errors: list[str]) -> Envelope:
 
 
 # Only NOT_FOUND degrades to a per-section gap (the metric simply has no data
-# for that window). Every other error -- auth, rate limiting, server/network,
-# bad input, or any future/unknown code -- fails the whole snapshot, which
-# would otherwise be silently partial and untrustworthy. An allowlist makes the
-# safe direction (fail loudly) the default for codes not enumerated here.
+# for that window), plus SessionRequiredError (key-only mode: the Personal API
+# key does not serve the section). Every other error -- auth, rate limiting,
+# server/network, bad input, or any future/unknown code -- fails the whole
+# snapshot, which would otherwise be silently partial and untrustworthy. An
+# allowlist makes the safe direction (fail loudly) the default for codes not
+# enumerated here.
 _SNAPSHOT_RECOVERABLE_CODES: frozenset[str] = frozenset({"NOT_FOUND"})
 
 # One report section: a stable name, a thunk that fetches raw upstream data,
@@ -258,8 +265,9 @@ def _collect_report_sections(
     Sections fetch concurrently on a bounded thread pool, but results are
     consumed in spec order so ``sections`` iterates deterministically. Returns
     ``(sections, unavailable)``. A section that raises a NOT_FOUND
-    ``GarminCliError`` or returns no rows is recorded as an empty list and noted
-    in ``unavailable`` with a ``reason`` (``not_found`` / ``no_data``). Any other
+    ``GarminCliError`` or ``SessionRequiredError``, or returns no rows, is
+    recorded as an empty list and noted in ``unavailable`` with a ``reason``
+    (``not_found`` / ``requires_session`` / ``no_data``). Any other
     ``GarminCliError`` propagates (first in spec order wins, after pending
     sections are cancelled and in-flight ones drained) so the caller's auth
     wrapper converts it to a ``ToolError`` and the whole snapshot fails loudly.
@@ -273,6 +281,10 @@ def _collect_report_sections(
         for (name, _, _), future in zip(specs, futures, strict=True):
                 try:
                     rows = future.result()
+                except SessionRequiredError:
+                    sections[name] = []
+                    unavailable.append({"section": name, "reason": "requires_session"})
+                    continue
                 except GarminCliError as exc:
                     if exc.error_code not in _SNAPSHOT_RECOVERABLE_CODES:
                         raise

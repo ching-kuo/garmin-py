@@ -292,6 +292,34 @@ class TestLoginStatus:
         assert result["error_code"] == "SERVER_ERROR"
         assert result["detail"] == "The saved Garmin session could not be validated."
 
+    @pytest.mark.parametrize(
+        ("needs_login", "credentials", "note"),
+        [
+            (True, False, True),  # missing or rejected session, nothing to log in with
+            (True, True, False),  # credentials log in instead
+            (False, False, False),  # an unusable home or unvalidated session fails before the fallback
+        ],
+    )
+    def test_login_status_names_the_key_only_when_it_will_be_used(
+        self, mocker: Any, monkeypatch: pytest.MonkeyPatch, needs_login: bool, credentials: bool, note: bool,
+    ) -> None:
+        from garmin_cli import personal_api
+
+        monkeypatch.setenv(personal_api.API_KEY_ENV, "key-1")
+        mocker.patch(
+            "garmin_cli.mcp_tools.misc.probe_session_status",
+            return_value=SessionProbeResult(
+                authenticated=False, garmin_home="/tmp/garth", latency_ms=1.0,
+                error_code="AUTH_FAILED", detail="probe detail", needs_login=needs_login,
+            ),
+        )
+        config = _config() if credentials else _config(email=None, password=None)
+
+        result = _call(create_mcp_server(config), "login_status", {})
+
+        assert (result["authenticated"], result["personal_api_key"]) == (False, True)
+        assert (result.get("detail") == personal_api.KEY_ONLY_NOTE) is note
+
     def test_login_status_symlink_is_non_raising(self, mocker: Any) -> None:
 
         mocker.patch(

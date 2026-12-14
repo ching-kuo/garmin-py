@@ -12,6 +12,8 @@ from datetime import date, timedelta
 from statistics import median
 from typing import Any
 
+from garmin_cli.endpoints.health import WELLNESS_RANGE_MAX_DATES
+
 _MIN_BASELINE_SAMPLES = 7
 
 
@@ -21,22 +23,22 @@ _MIN_BASELINE_SAMPLES = 7
 CALENDAR_REQUESTS = 3
 
 
-def coach_snapshot_request_budget(
-    baseline_days: int,
-    recent_daily_days: int,
-    include_extended_daily_baselines: bool,
-) -> int:
+def wellness_range_requests(baseline_days: int) -> int:
+    """Requests for one sleep or body-battery read of ``baseline_days + 1`` dates."""
+    return math.ceil((baseline_days + 1) / WELLNESS_RANGE_MAX_DATES)
+
+
+def coach_snapshot_request_budget(baseline_days: int) -> int:
     """Return the number of Garmin requests in a non-paginated snapshot.
 
-    Five range endpoints, one activity list, readiness, SpO2, and training
-    status are single requests; resting HR is two (the range over prior days
-    plus current, and a per-day fill when the range lacks the current value);
-    the calendar is up to three (two weekly pages plus
-    ``workoutScheduleByPeriod`` for adaptive-plan sessions). Stress is a daily
-    endpoint and therefore costs one request per prior day plus current.
+    HRV, steps, weight, stress, one activity list, readiness, SpO2, and
+    training status are single requests; sleep and body battery take one
+    request per 31 dates; resting HR is two (the range over prior days plus
+    current, and a per-day fill when the range lacks the current value); the
+    calendar is up to three (two weekly pages plus ``workoutScheduleByPeriod``
+    for adaptive-plan sessions). The daily window does not change the count.
     """
-    daily_days = baseline_days if include_extended_daily_baselines else recent_daily_days
-    return 11 + CALENDAR_REQUESTS + daily_days + 1
+    return 10 + 2 * wellness_range_requests(baseline_days) + CALENDAR_REQUESTS
 
 
 def _row_date(row: dict[str, Any]) -> date | None:

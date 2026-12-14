@@ -78,6 +78,20 @@ def _reset_login_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(login_backoff, "_generations", {})
 
 
+@pytest.fixture(autouse=True)
+def _reset_personal_api(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start every test in session mode with no cached Personal API token.
+
+    Only e2e tests may see a real GARMIN_API_KEY from the environment.
+    """
+    from garmin_cli import backend, personal_api
+
+    monkeypatch.setattr(backend, "_key_only", False)
+    monkeypatch.setattr(personal_api, "_cached", None)
+    if "e2e" not in request.keywords:
+        monkeypatch.delenv(personal_api.API_KEY_ENV, raising=False)
+
+
 # ---------------------------------------------------------------------------
 # Garth mock
 # ---------------------------------------------------------------------------
@@ -177,22 +191,14 @@ def sample_body_battery_raw() -> dict:
 
 @pytest.fixture()
 def sample_stress_raw() -> dict:
-    # Live shape: calendarDate plus GMT epoch-ms samples.
-    return {
-        "calendarDate": "2026-03-11",
-        "stressValuesArray": [
-            [1773154800000, 25],
-            [1773176400000, 45],
-        ],
-        "avgStressLevel": 35,
-        "maxStressLevel": 72,
-    }
+    # The row shape get_stress_range builds from daily summaries.
+    return {"calendarDate": "2026-03-11", "avgStressLevel": 35, "maxStressLevel": 72}
 
 
 @pytest.fixture()
 def sample_spo2_raw() -> dict:
     return {
-        "dateTime": "2026-03-11",
+        "calendarDate": "2026-03-11",
         "averageSpO2": 97,
         "lowestSpO2": 93,
     }

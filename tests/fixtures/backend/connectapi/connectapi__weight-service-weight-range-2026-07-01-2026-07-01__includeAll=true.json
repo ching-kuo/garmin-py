@@ -1,0 +1,14 @@
+{
+  "dailyWeightSummaries": [
+    {
+      "latestWeight": {
+        "bmi": 22.4,
+        "bodyFat": 17.8,
+        "calendarDate": "2026-07-01",
+        "weight": 70000
+      },
+      "numOfWeightEntries": 1,
+      "summaryDate": "2026-07-01"
+    }
+  ]
+}

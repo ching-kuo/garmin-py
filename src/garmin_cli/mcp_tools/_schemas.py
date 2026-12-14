@@ -39,3 +39,6 @@ class SessionStatus(TypedDict):
     # NETWORK_ERROR): authenticated=false then says nothing about the session.
     error_code: NotRequired[str | None]
     detail: NotRequired[str | None]
+    # GARMIN_API_KEY is set: with authenticated=false the reads the key
+    # covers still work (key-only mode).
+    personal_api_key: NotRequired[bool | None]

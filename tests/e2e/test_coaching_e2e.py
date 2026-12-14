@@ -17,7 +17,7 @@ require_mcp()
 
 from garmin_cli.config import CliConfig  # noqa: E402
 from garmin_cli.mcp_server import create_mcp_server  # noqa: E402
-from garmin_cli.services.coaching_snapshot import MAX_SNAPSHOT_REQUESTS  # noqa: E402
+from garmin_cli.services.coaching import coach_snapshot_request_budget  # noqa: E402
 from tests.e2e.test_mcp_e2e import _call_tool_json  # noqa: E402
 
 pytestmark = pytest.mark.e2e
@@ -62,7 +62,7 @@ def test_coach_snapshot_live_defaults(mcp_server_live, rate_limiter):
         assert snapshot["unavailable"], "incomplete snapshot with no unavailable sections"
 
     provenance = snapshot["provenance"]
-    assert provenance["estimated_requests"] <= MAX_SNAPSHOT_REQUESTS
+    assert provenance["estimated_requests"] <= coach_snapshot_request_budget(28)
     assert 0 < provenance["completed_requests"] <= provenance["estimated_requests"]
 
     baseline = snapshot["baseline"]

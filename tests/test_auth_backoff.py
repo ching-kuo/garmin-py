@@ -290,7 +290,7 @@ def test_waiter_reports_non_auth_probe_failure_instead_of_logging_in(
 ) -> None:
     config = _config(tmp_path, password="right")
     _peer_logs_in_during_first_resume(garth, config.garth_home, later_resumes_work=True)
-    garth.connectapi.side_effect = _http_error(500)
+    garth.session_connectapi.side_effect = _http_error(500)
 
     with pytest.raises(GarminCliError) as exc_info:
         ensure_authenticated(config)
@@ -329,7 +329,7 @@ def test_waiter_re_resumes_peer_session_instead_of_logging_in(
 
     garth.login.assert_not_called()
     assert garth.resume.call_count == 2  # re-resumed what the peer persisted
-    assert garth.connectapi.call_count == 1  # and probed it
+    assert garth.session_connectapi.call_count == 1  # and probed it
 
 
 def test_waiter_reports_network_failure_on_peer_resume_instead_of_logging_in(

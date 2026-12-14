@@ -18,6 +18,17 @@ from tests.backend_fixtures import (
 )
 
 
+def test_sanitize_scrubs_personal_api_key_and_authorization_fields() -> None:
+    payload = {"apiKey": "key-1", "personal_api_key": "key-1", "Authorization": "Bearer tok", "safe": 1}
+
+    assert sanitize(payload) == {
+        "apiKey": "REDACTED",
+        "personal_api_key": "REDACTED",
+        "Authorization": "REDACTED",
+        "safe": 1,
+    }
+
+
 def test_sanitize_scrubs_every_identity_and_secret_key_recursively() -> None:
     payload = {
         "displayName": "athlete",

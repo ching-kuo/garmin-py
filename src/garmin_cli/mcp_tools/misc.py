@@ -15,6 +15,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 
+from garmin_cli import personal_api
 from garmin_cli.auth import complete_mfa_login, probe_session_status
 from garmin_cli.config import CliConfig
 from garmin_cli.date_utils import today
@@ -114,19 +115,26 @@ def register_misc_tools(mcp: MCPServer, config: CliConfig, *, read_only: bool = 
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     def login_status() -> SessionStatus:
-        """Check authentication status. Returns authenticated (bool) and garmin_home path. Never raises for missing sessions.
+        """Check authentication status. Returns authenticated (bool), garmin_home path, and personal_api_key (bool). Never raises for missing sessions.
 
         When Garmin could not be asked (throttled, 5xx, unreachable), error_code
         and detail say why; authenticated=false then does not mean logged out.
+        With authenticated=false and personal_api_key=true, the reads the
+        user's Garmin Personal API key covers still work (detail lists them).
         """
         probe = probe_session_status(config)
+        key_set = personal_api.api_key() is not None
         status: SessionStatus = {
             "authenticated": probe.authenticated,
             "garmin_home": probe.garmin_home,
+            "personal_api_key": key_set,
         }
         if probe.error_code in TRANSIENT_ERROR_CODES:
             status["error_code"] = probe.error_code
             status["detail"] = probe.detail
+        elif key_set and probe.needs_login and not (config.email and config.password):
+            # ensure_authenticated falls back to the key: credentials would log in instead.
+            status["detail"] = personal_api.KEY_ONLY_NOTE
         return status
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
@@ -167,7 +175,7 @@ def register_misc_tools(mcp: MCPServer, config: CliConfig, *, read_only: bool = 
 
         Sections: morning = sleep, hrv, readiness, body_battery, planned_today; evening = steps, intensity_minutes, stress, body_battery, activities_today, planned_tomorrow; weekly (anchor day plus six before) = sleep, hrv, stress, steps, resting_hr, body_battery, activities, endurance_score, race_predictions.
 
-        ``date`` (YYYY-MM-DD) defaults to today. Returns {kind, date_range, sections, unavailable?}; sections map names to rows shaped like the per-domain tools. A section without data is an empty list named in ``unavailable`` (reason not_found or no_data). Auth, rate-limit, and server/network failures fail the whole call.
+        ``date`` (YYYY-MM-DD) defaults to today. Returns {kind, date_range, sections, unavailable?}; sections map names to rows shaped like the per-domain tools. A section without data is an empty list named in ``unavailable`` (reason not_found or no_data, or requires_session when only the Personal API key is configured and it does not cover the section). Auth, rate-limit, and server/network failures fail the whole call.
         """
         parsed = _parse_date(date, "date") if date is not None else None
 

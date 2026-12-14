@@ -7,7 +7,7 @@ from typing import Any
 from garmin_cli import backend as garth
 from garmin_cli.date_utils import today
 from garmin_cli.endpoints._base import _fan_out, _make_request, _make_typed_request
-from garmin_cli.exceptions import GarminCliError
+from garmin_cli.exceptions import GarminCliError, SessionRequiredError
 from garmin_cli.units import (
     format_pace_seconds,
     pace_from_speed,
@@ -50,9 +50,10 @@ def _zone_table(sport: str | None) -> Any:
     try:
         return get_power_zones(sport)
     except GarminCliError as exc:
-        # A sport the account has no power table for can answer 400; the HR
-        # and other power tables are still worth returning.
-        if exc.error_code == "INVALID_INPUT":
+        # A sport the account has no power table for can answer 400, and the
+        # Personal API key serves no power tables; the HR and other power
+        # tables are still worth returning.
+        if exc.error_code == "INVALID_INPUT" or isinstance(exc, SessionRequiredError):
             return None
         raise
 

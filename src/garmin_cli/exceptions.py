@@ -21,6 +21,8 @@ class GarminCliError(Exception):
             does not fix.
         mfa_rejected: Garmin rejected a submitted MFA code; the fix is a new
             code, not other credentials.
+        api_key_rejected: GARMIN_API_KEY is unusable (rejected by Garmin or
+            malformed); the fix is a new key or a login.
     """
 
     def __init__(
@@ -32,6 +34,7 @@ class GarminCliError(Exception):
         may_have_landed: bool = False,
         local_config: bool = False,
         mfa_rejected: bool = False,
+        api_key_rejected: bool = False,
     ) -> None:
         self.error = error
         self.error_code = error_code
@@ -39,7 +42,21 @@ class GarminCliError(Exception):
         self.may_have_landed = may_have_landed
         self.local_config = local_config
         self.mfa_rejected = mfa_rejected
+        self.api_key_rejected = api_key_rejected
         super().__init__(error)
+
+
+class SessionRequiredError(GarminCliError):
+    """A read or write the Personal API key does not cover, attempted without a login session."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            error=(
+                "This needs a Garmin login (run `garmin-cli login`, or set GARMIN_EMAIL "
+                "and GARMIN_PASSWORD); the Personal API key (GARMIN_API_KEY) does not cover it."
+            ),
+            error_code="AUTH_MISSING",
+        )
 
 
 # Only explicit HTTP status wording ("API Error 503", "HTTP Error 503:",
@@ -99,6 +116,7 @@ def _upstream_types() -> _UpstreamTypes:
         requests.ConnectionError,
         requests.Timeout,
         requests.exceptions.ChunkedEncodingError,
+        requests.exceptions.ContentDecodingError,
         ConnectionError,
         TimeoutError,
         socket.gaierror,
