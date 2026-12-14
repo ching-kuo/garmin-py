@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [3.1.0] - 2026-12-14
 
 ### Added
 
@@ -19,7 +19,6 @@
 - Body battery ranges longer than 31 days no longer fail with `INVALID_INPUT`: Garmin answers 400 above 31 dates, so body battery and sleep are read in 31-date windows (one request each per 31 days of a `coach_snapshot` baseline). `coach_snapshot` with `baseline_days` above 30 now works.
 - A Garmin response whose compressed body cannot be decoded reports `NETWORK_ERROR` after the usual retries, like a broken chunked response, instead of an unclassified internal error.
 - SpO2 rows (`health spo2`, MCP `health_spo2`, `coach_snapshot`) have their `date` again: Garmin's payload has `calendarDate`, not the `dateTime` the rows were read from, so the date was always null.
-
 - `workout create`/`update` with a `repeat` step no longer fail with `INVALID_INPUT`. Garmin rejects repeat groups without `stepType` and `numberOfIterations` and expects `stepOrder` to run sequentially through repeat children (with a shared `childStepId`); the builder now emits all three, matching what Garmin Connect's own editor sends.
 - `workout get` no longer reports `invalid_repeat_count` for repeat groups read back from Garmin, which returns the iteration count as a float (`4.0`). The count is now read from `numberOfIterations`, so such workouts expose a `write_projection` again.
 
