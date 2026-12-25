@@ -1,6 +1,6 @@
 ## E2E suite notes
 
-The tests in this directory run against a real Garmin Connect session when `pytest --e2e` is enabled.
+The tests in this directory run against a real Garmin Connect session when `pytest --e2e` is enabled. Tests that write to the account (`test_calendar_probe_e2e.py`, `test_workout_crud_e2e.py`, `test_mcp_workout_writes_e2e.py`) also need `--e2e-writes`.
 
 Some live checks are intentionally strict:
 

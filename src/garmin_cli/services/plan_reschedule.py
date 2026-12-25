@@ -59,6 +59,7 @@ def _undo_destination(new_schedule_id: int, operations: Rows, errors: Rows) -> d
 def reschedule_schedule(schedule_id: int, destination: date, expected_date: str) -> dict[str, Any]:
     """Move a schedule found on *expected_date* destination-first, then remove its source."""
     source_date = date.fromisoformat(expected_date)
+    # Strict: an incomplete read must not pass for a moved source or a free destination.
     source = next(
         (
             row

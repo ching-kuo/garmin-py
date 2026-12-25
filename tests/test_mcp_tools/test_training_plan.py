@@ -355,6 +355,8 @@ def test_apply_equivalent_inline_workout_is_a_no_op(mocker: Any) -> None:
                             "endCondition": {"conditionTypeKey": "time"},
                             "endConditionValue": 300,
                             "targetType": {"workoutTargetTypeKey": "no.target"},
+                            # A note added in Garmin does not change the prescription.
+                            "description": "stride drills",
                         }
                     ],
                 }

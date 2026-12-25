@@ -6,13 +6,21 @@ from typing import Any
 
 import pytest
 
-from tests.helpers import require_mcp
+from tests.helpers import make_http_error, require_mcp
 
 require_mcp()
 
+from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
+
+from garmin_cli.endpoints.workouts import get_calendar_range  # noqa: E402
 from garmin_cli.exceptions import GarminCliError  # noqa: E402
 from garmin_cli.mcp_server import create_mcp_server  # noqa: E402
 from tests.test_mcp_tools.support import _call, _config  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _no_fan_out_delay(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GARMIN_CLI_DAILY_CALL_DELAY", "0")
 
 
 def _plan() -> dict:
@@ -40,7 +48,6 @@ class _FakeCalendar:
         self.schedule_effects: list[str] = []
         self.unschedule_effects: list[str] = []
         self.read_error = False
-        self.incomplete = False  # strict reads fail (supplemental lookup down)
         self.moves_after_first_read: dict[int, str] = {}
         self.reads = 0
 
@@ -60,8 +67,6 @@ class _FakeCalendar:
         if self.read_error:
             self.read_error = False
             raise GarminCliError("unreachable", "NETWORK_ERROR")
-        if strict and self.incomplete:
-            raise GarminCliError("schedule lookup failed", "SERVER_ERROR")
         rows = [dict(row) for row in self.rows if start.isoformat() <= row["date"] <= end.isoformat()]
         self.reads += 1
         if self.reads == 1:
@@ -101,8 +106,44 @@ class _FakeCalendar:
         return {day: sorted(ids) for day, ids in sorted(result.items())}
 
 
+class _SupplementalCalendar(_FakeCalendar):
+    """The real range reader over a backend whose rows only workoutScheduleByPeriod lists.
+
+    The lookups numbered in *failing* (from 1) get a 503; the calendar pages keep working.
+    """
+
+    def __init__(self, rows: list[tuple[str, int, int]], failing: set[int]) -> None:
+        super().__init__(rows)
+        self.failing = failing
+        self.lookups = 0
+
+    def install(self, mocker: Any) -> None:
+        super().install(mocker)
+        mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", get_calendar_range)
+        mocker.patch("garmin_cli.endpoints.workouts.garth").connectapi.side_effect = self.connectapi
+    def connectapi(self, path: str, params: dict[str, str] | None = None, **_: Any) -> Any:
+        if params is None or "workoutScheduleByPeriod" not in path:
+            return {"calendarItems": []}
+        self.lookups += 1
+        if self.lookups in self.failing:
+            raise make_http_error(503)
+        return [
+            {"workoutScheduleId": row["workoutScheduleId"], "calendarDate": row["date"], "workout": {"workoutId": row["workoutId"]}}
+            for row in self.rows
+            if params["startDate"] <= row["date"] <= params["endDate"]
+        ]
+
+
 def _apply(plan: dict) -> dict:
     return _call(create_mcp_server(_config()), "training_plan_apply", {"plan": plan})
+
+
+def _reschedule_50() -> dict:
+    return _call(
+        create_mcp_server(_config()),
+        "training_plan_reschedule",
+        {"schedule_id": 50, "expected_date": "2026-07-05", "new_date": "2026-07-10"},
+    )
 
 
 def _swap_plan() -> dict:
@@ -258,8 +299,10 @@ def test_apply_ambiguous_source_delete_is_rechecked(mocker: Any, effect: str, ou
 
 
 def test_apply_recheck_needs_a_complete_calendar_read(mocker: Any) -> None:
-    fake = _swap_fake(mocker, unschedule=["fail_landed"])
-    fake.incomplete = True
+    # Lookups: plan snapshot, Tue destination, then the recheck of the failed delete.
+    fake = _SupplementalCalendar([("2026-07-07", 10, 1), ("2026-07-09", 20, 2)], failing={3})
+    fake.unschedule_effects = ["fail_landed"]
+    fake.install(mocker)
 
     result = _apply(_swap_plan())
 
@@ -329,23 +372,68 @@ def test_apply_never_deletes_a_source_that_moved_to_a_third_date(mocker: Any) ->
 
 
 def test_apply_source_recheck_failure_deletes_nothing(mocker: Any) -> None:
-    fake = _FakeCalendar([("2026-07-07", 10, 1)])
+    # Lookups: plan snapshot, destination, verification, then the source recheck.
+    fake = _SupplementalCalendar([("2026-07-07", 10, 1)], failing={4})
     fake.install(mocker)
     plan = _plan()
     plan["entries"][0].update({"move_from_schedule_id": 1, "expected_source_date": "2026-07-07"})
-    original_schedule = fake.schedule
-
-    def schedule_then_break_strict_reads(workout_id: int, day: Any) -> dict[str, Any]:
-        fake.incomplete = True
-        return original_schedule(workout_id, day)
-
-    mocker.patch("garmin_cli.services.plan_apply.schedule_workout", side_effect=schedule_then_break_strict_reads)
 
     result = _apply(plan)
 
     assert result["outcome"] == "compensated"
+    # A swallowed failure would read as a moved source instead.
+    assert [error["error_code"] for error in result["errors"]] == ["SERVER_ERROR"]
+    assert result["conflicts"] == []
     assert ("unschedule", 1) not in fake.calls
     assert fake.by_date() == {"2026-07-07": [10]}
+
+
+@pytest.mark.parametrize(
+    ("effect", "failing", "outcome"),
+    [("ok", {3}, "compensated"), ("noid", {3}, "unknown"), ("ghost_noid", set(), "unknown")],
+)
+def test_apply_reports_a_write_it_could_not_verify(mocker: Any, effect: str, failing: set[int], outcome: str) -> None:
+    # Lookups: plan snapshot, destination, verification. The caller needs the
+    # write's date and workout to reconcile, above all when nothing can undo it.
+    fake = _SupplementalCalendar([], failing=failing)
+    fake.schedule_effects = [effect]
+    fake.install(mocker)
+
+    result = _apply(_plan())
+
+    assert result["outcome"] == outcome, result
+    written = next(op for op in result["operations"] if op["action"] == "schedule")
+    schedule_id = written.pop("workout_schedule_id", None)
+    assert written == {
+        "entry_id": "run-1",
+        "action": "schedule",
+        "date": "2026-07-10",
+        "workout_id": 10,
+        "state": "unknown",
+    }
+    assert isinstance(schedule_id, int) is (effect == "ok")
+
+
+def test_restore_reserves_an_id_it_could_not_verify(mocker: Any) -> None:
+    # Two removed schedules of one workout on one date. The first restore gets
+    # id 101 but its verification read fails; the second gets no id and must
+    # not pass 101 off as its own once the calendar shows it.
+    from garmin_cli.services.plan_apply import _restore_sources
+
+    row_101 = {"date": "2026-07-07", "workoutId": 10, "workoutScheduleId": 101}
+    mocker.patch(
+        "garmin_cli.services.schedule_writes.get_calendar_range",
+        side_effect=[[], GarminCliError("down", "SERVER_ERROR"), [], [row_101]],
+    )
+    mocker.patch("garmin_cli.services.plan_apply.schedule_workout", side_effect=[{"workoutScheduleId": 101}, {}])
+    operations: list[dict[str, Any]] = []
+    sources = [
+        {"workout_id": 10, "date": "2026-07-07", "workout_schedule_id": 2},
+        {"workout_id": 10, "date": "2026-07-07", "workout_schedule_id": 1},
+    ]
+
+    assert _restore_sources(sources, set(), operations) is False
+    assert [(op["state"], op.get("restored_schedule_id")) for op in operations] == [("unknown", 101), ("unknown", None)]
 
 
 def test_restore_continues_past_an_unparsable_source_date(mocker: Any) -> None:
@@ -400,12 +488,94 @@ def test_reschedule_rejects_destination_with_a_different_workout(mocker: Any, ro
     fake = _FakeCalendar(rows)
     fake.install(mocker)
 
-    result = _call(
-        create_mcp_server(_config()),
-        "training_plan_reschedule",
-        {"schedule_id": 50, "expected_date": "2026-07-05", "new_date": "2026-07-10"},
-    )
+    result = _reschedule_50()
 
     assert result["complete"] is False
     assert result["conflicts"] == [{"reason": "destination_occupied"}]
     assert fake.calls == []
+
+
+@pytest.mark.parametrize("tool", ["training_plan_preview", "training_plan_apply"])
+def test_incomplete_plan_snapshot_fails_before_any_write(mocker: Any, tool: str) -> None:
+    fake = _SupplementalCalendar([("2026-07-10", 55, 7)], failing={1})
+    fake.install(mocker)
+
+    with pytest.raises(ToolError, match="SERVER_ERROR"):
+        _call(create_mcp_server(_config()), tool, {"plan": _removals_plan([(7, "2026-07-10")])})
+
+    assert fake.calls == []
+
+
+def test_apply_incomplete_destination_read_schedules_nothing(mocker: Any) -> None:
+    fake = _SupplementalCalendar([], failing={2})
+    fake.install(mocker)
+
+    result = _apply(_plan())
+
+    assert (result["complete"], result["outcome"]) == (False, "compensated"), result
+    assert result["errors"] == [{"error_code": "SERVER_ERROR", "message": "Plan application did not complete."}]
+    assert fake.calls == []
+
+
+@pytest.mark.parametrize(
+    ("effect", "outcome"),
+    [
+        ("ok", "compensated"),  # the returned id proves the restore without a snapshot
+        ("ghost_noid", "unknown"),  # schedule 9 must not pass for the restored row
+    ],
+)
+def test_apply_restore_with_an_incomplete_snapshot_read(mocker: Any, effect: str, outcome: str) -> None:
+    # Lookups: plan snapshot, recheck 1, recheck 3, recheck of the failed delete, restore snapshot.
+    fake = _SupplementalCalendar([("2026-07-07", 10, 1), ("2026-07-07", 10, 9), ("2026-07-08", 20, 3)], failing={5})
+    fake.unschedule_effects = ["ok", "fail"]
+    fake.schedule_effects = [effect]
+    fake.install(mocker)
+
+    result = _apply(_removals_plan([(1, "2026-07-07"), (3, "2026-07-08")]))
+
+    assert result["outcome"] == outcome, result
+    restore = next(op for op in result["operations"] if op["action"] == "restore_source")
+    assert restore["state"] == outcome
+    assert restore.get("error_code") == (None if effect == "ok" else "SERVER_ERROR")
+    # The removed source is put back either way.
+    assert ("schedule", 10, "2026-07-07") in fake.calls
+
+
+def test_apply_unverified_restore_still_names_its_schedule(mocker: Any) -> None:
+    # Lookup 6 is the read that verifies the restore Garmin just accepted.
+    fake = _SupplementalCalendar([("2026-07-07", 10, 1), ("2026-07-07", 10, 9), ("2026-07-08", 20, 3)], failing={6})
+    fake.unschedule_effects = ["ok", "fail"]
+    fake.install(mocker)
+
+    result = _apply(_removals_plan([(1, "2026-07-07"), (3, "2026-07-08")]))
+
+    assert result["outcome"] == "unknown", result
+    restore = next(op for op in result["operations"] if op["action"] == "restore_source")
+    assert (restore["state"], restore["error_code"]) == ("unknown", "SERVER_ERROR")
+    assert isinstance(restore["restored_schedule_id"], int)
+
+
+@pytest.mark.parametrize("lookup", [1, 2], ids=["source", "destination"])
+def test_reschedule_incomplete_pre_write_read_fails_before_any_write(mocker: Any, lookup: int) -> None:
+    fake = _SupplementalCalendar([("2026-07-05", 10, 50), ("2026-07-10", 55, 77)], failing={lookup})
+    fake.install(mocker)
+
+    with pytest.raises(ToolError, match="SERVER_ERROR"):
+        _reschedule_50()
+
+    assert fake.calls == []
+
+
+@pytest.mark.parametrize(("effect", "outcome"), [("ok", "compensated"), ("noid", "unknown")])
+def test_reschedule_incomplete_verification_read_is_reported(mocker: Any, effect: str, outcome: str) -> None:
+    fake = _SupplementalCalendar([("2026-07-05", 10, 50)], failing={3})
+    fake.schedule_effects = [effect]
+    fake.install(mocker)
+
+    result = _reschedule_50()
+
+    assert result["outcome"] == outcome, result
+    assert result["errors"] == [{"error_code": "SERVER_ERROR", "message": "New schedule could not be verified."}]
+    # Only the exact id this call created is removed; the source stays.
+    assert ("unschedule", 50) not in fake.calls
+    assert fake.by_date() == {"2026-07-05": [10]} | ({"2026-07-10": [10]} if effect == "noid" else {})

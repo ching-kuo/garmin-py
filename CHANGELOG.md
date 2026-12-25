@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `plan preview`, `plan apply` and `plan reschedule` (MCP `training_plan_preview` / `training_plan_apply` / `training_plan_reschedule`) no longer treat a failed scheduled-workout lookup as an empty calendar. When the lookup fails, the call returns Garmin's error: before any write where the read comes first, otherwise after undoing the writes whose schedule id Garmin returned (a write Garmin accepted without an id cannot be undone and is reported `unknown`). Before, an incomplete read could double-book a date, report a removal as done, or report a moved source.
+- `plan apply` lists a schedule write it could not verify (state `unknown`, with its date, workout id and the schedule id if Garmin returned one) instead of leaving it out of `operations`.
+- A rollback restore in `plan apply` is reported `compensated` only when the restored schedule is proven; after an incomplete read it could claim an unrelated schedule on the same date. A restore Garmin accepted but that could not be verified still names its `restored_schedule_id`.
+- `workout update` / `workout_update` reject `steps` for a stored workout with more than one segment (`INVALID_INPUT`, dry runs included) instead of silently replacing every segment with one.
+- `workout get` / `workout_get` report a workout whose steps carry notes as not write-compatible (`write_incompatibilities` reason `unsupported_step_note`, `write_projection` null) instead of returning a projection that would erase the notes when sent back to `workout update`.
+
+### Changed
+
+- The live workout write e2e tests (`tests/e2e/test_workout_crud_e2e.py`, `tests/e2e/test_mcp_workout_writes_e2e.py`) now need `--e2e --e2e-writes`; plain `--e2e` is read-only as documented. Their MCP helpers read mcp 2.x results, so a failed parse no longer leaves a test workout on the account.
+
 ## [3.1.0] - 2026-12-14
 
 ### Added

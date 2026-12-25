@@ -1,5 +1,7 @@
 """E2E tests for MCP workout write tools against the live Garmin Connect API.
 
+Runs only with both ``--e2e`` and ``--e2e-writes``.
+
 Every test creates its own __e2e_workout_mcp_* workout, wraps the body in a
 try/finally with a defensive workout_delete cleanup, and runs at the
 rate_limiter's pace. A session-scoped orphan reaper deletes any leftover
@@ -7,10 +9,9 @@ __e2e_workout_mcp_* workouts after the suite finishes.
 """
 from __future__ import annotations
 
-import asyncio
-import json
-import logging
 import uuid
+import warnings
+from collections.abc import Iterator
 from datetime import date, timedelta
 from typing import Any
 
@@ -22,11 +23,12 @@ require_mcp()
 
 from garmin_cli.config import CliConfig  # noqa: E402
 from garmin_cli.mcp_server import create_mcp_server  # noqa: E402
+from tests.e2e.test_mcp_e2e import _call_tool_json  # noqa: E402
 
+# The whole module is gated: even the dry-run test triggers the reaper's live deletes.
+pytestmark = [pytest.mark.e2e, pytest.mark.e2e_writes]
 
 E2E_WORKOUT_NAME_PREFIX = "__e2e_workout_mcp_"
-
-_logger = logging.getLogger(__name__)
 
 
 def make_e2e_workout_name(suffix: str | None = None) -> str:
@@ -48,23 +50,6 @@ def _minimal_workout(name: str) -> dict[str, Any]:
     }
 
 
-def _call_tool_json(
-    mcp_server: Any,
-    rate_limiter: Any,
-    tool_name: str,
-    args: dict[str, Any] | None = None,
-    *,
-    extra_delay: float = 0.0,
-) -> dict[str, Any]:
-    rate_limiter.wait(extra_delay)
-    try:
-        result = asyncio.run(mcp_server.call_tool(tool_name, args or {}))
-    finally:
-        rate_limiter.mark_complete()
-    content_list = result[0] if isinstance(result, tuple) else result
-    return json.loads(content_list[0].text)
-
-
 def _assert_mcp_envelope_ok(parsed: dict[str, Any]) -> None:
     assert isinstance(parsed, dict)
     assert isinstance(parsed.get("count"), int)
@@ -80,7 +65,23 @@ def _safe_delete(server: Any, rate_limiter: Any, workout_id: int | None) -> None
             server, rate_limiter, "workout_delete", {"workout_id": int(workout_id)},
         )
     except Exception as exc:  # noqa: BLE001 - teardown must not mask the real failure
-        _logger.info("cleanup: workout_delete(%s) failed: %s", workout_id, exc)
+        warnings.warn(
+            f"cleanup: workout {workout_id} may remain on the account, delete failed: {exc}",
+            stacklevel=2,
+        )
+
+
+def _reap_orphans(server: Any, rate_limiter: Any) -> None:
+    try:
+        rows = _call_tool_json(server, rate_limiter, "workout_list", {"limit": 100})["rows"]
+    except Exception as exc:  # noqa: BLE001 - best-effort cleanup
+        warnings.warn(
+            f"orphan reaper: workout_list failed, skipping cleanup: {exc}", stacklevel=2,
+        )
+        return
+    for row in rows:
+        if (row.get("name") or "").startswith(E2E_WORKOUT_NAME_PREFIX):
+            _safe_delete(server, rate_limiter, row.get("id"))
 
 
 @pytest.fixture(scope="module")
@@ -90,53 +91,13 @@ def mcp_server_live(garth_session):
 
 
 @pytest.fixture(scope="session", autouse=True)
-def _orphan_workout_reaper(request):
+def _orphan_workout_reaper(garth_session: str, rate_limiter: Any) -> Iterator[None]:
     """At session teardown, delete any __e2e_workout_mcp_* workouts left behind."""
     yield
     # Build a server fresh for teardown so module fixtures don't tie us up.
-    try:
-        garth_home = request.getfixturevalue("garth_session")
-    except pytest.FixtureLookupError:
-        return
-
-    config = CliConfig(garth_home=garth_home)
-    server = create_mcp_server(config)
-    try:
-        parsed = asyncio.run(server.call_tool("workout_list", {"limit": 100}))
-    except Exception as exc:  # noqa: BLE001
-        _logger.warning(
-            "orphan reaper: workout_list failed -- skipping cleanup: %s", exc
-        )
-        return
-
-    content_list = parsed[0] if isinstance(parsed, tuple) else parsed
-    try:
-        rows = json.loads(content_list[0].text).get("rows", [])
-    except Exception as exc:  # noqa: BLE001
-        _logger.warning(
-            "orphan reaper: could not parse workout_list -- skipping cleanup: %s", exc
-        )
-        return
-
-    for row in rows:
-        name = row.get("name") or ""
-        if not name.startswith(E2E_WORKOUT_NAME_PREFIX):
-            continue
-        workout_id = row.get("id") or row.get("workoutId")
-        _logger.info("orphan reaper: deleting %s (id=%s)", name, workout_id)
-        try:
-            asyncio.run(
-                server.call_tool("workout_delete", {"workout_id": int(workout_id)})
-            )
-        except Exception as exc:  # noqa: BLE001
-            _logger.warning(
-                "orphan reaper: delete %s failed -- workout may remain on account: %s",
-                workout_id,
-                exc,
-            )
+    _reap_orphans(create_mcp_server(CliConfig(garth_home=garth_session)), rate_limiter)
 
 
-@pytest.mark.e2e
 def test_mcp_workout_full_lifecycle(mcp_server_live, rate_limiter):
     """AE1-AE4: dry_run -> create -> schedule -> update -> delete."""
     name = make_e2e_workout_name("lifecycle")
@@ -215,7 +176,6 @@ def test_mcp_workout_full_lifecycle(mcp_server_live, rate_limiter):
         _safe_delete(mcp_server_live, rate_limiter, created_id)
 
 
-@pytest.mark.e2e
 def test_mcp_workout_dry_run_does_not_persist(mcp_server_live, rate_limiter):
     """A pure dry-run create must NOT produce a workout visible in workout_list."""
     name = make_e2e_workout_name("dryonly")
@@ -235,7 +195,6 @@ def test_mcp_workout_dry_run_does_not_persist(mcp_server_live, rate_limiter):
     assert name not in names, f"dry-run leaked a real workout named {name!r}"
 
 
-@pytest.mark.e2e
 def test_mcp_workout_update_dry_run_returns_merged_payload(
     mcp_server_live, rate_limiter,
 ):

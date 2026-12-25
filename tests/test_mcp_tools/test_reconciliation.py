@@ -175,6 +175,8 @@ def _power_zone_reconcile(
                     "endConditionValue": 600,
                     "targetType": {"workoutTargetTypeKey": "power.zone"},
                     "zoneNumber": zone,
+                    # A step note blocks rewriting, not scoring.
+                    "description": "Hold steady",
                 }],
             }],
         }

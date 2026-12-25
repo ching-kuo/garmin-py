@@ -137,7 +137,8 @@ def _get_scheduled_by_period(start: date, end: date, *, strict: bool = False) ->
     The lookup is supplemental: it is tried once on server and network errors,
     and if it fails for any reason other than a rate limit or a missing
     session, the calendar pages stand alone, unless *strict* asks for every
-    failure to be raised.
+    failure to be raised. It is never retried: after a wait the pages already
+    read would be older than the lookup, and writes decide on the two together.
     """
     try:
         result = _retry_loop(

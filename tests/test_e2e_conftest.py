@@ -1,10 +1,104 @@
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from tests.e2e.conftest import RateLimiter, fetch_first_resource_id, _invoke_cli_json
+from tests.helpers import require_mcp
+
+
+@pytest.mark.parametrize(
+    "module",
+    ["test_calendar_probe_e2e.py", "test_mcp_workout_writes_e2e.py", "test_workout_crud_e2e.py"],
+)
+def test_every_test_in_write_modules_needs_the_write_opt_in(module: str) -> None:
+    if "mcp" in module:
+        require_mcp()
+    # Collection only: nothing in the module runs, so nothing reaches Garmin.
+    result = subprocess.run(
+        [
+            sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider",
+            "-m", "not e2e_writes", f"tests/e2e/{module}",
+        ],
+        cwd=Path(__file__).parents[1],
+        # The caller's -k/-m options must not change what is collected here.
+        env={k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert result.returncode == pytest.ExitCode.NO_TESTS_COLLECTED, (
+        f"tests without the e2e_writes marker:\n{result.stdout}{result.stderr}"
+    )
+    assert "deselected" in result.stdout, "the module collected no tests at all"
+
+
+class _FakeServer:
+    """Answers ``call_tool`` the way an mcp 2.x server does."""
+
+    def __init__(self, payload: dict[str, Any], *, fail_on: str = "") -> None:
+        self._payload = payload
+        self._fail_on = fail_on
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def call_tool(self, name: str, args: dict[str, Any]) -> Any:
+        from mcp_types import CallToolResult, TextContent
+
+        self.calls.append((name, args))
+        if name == self._fail_on:
+            raise RuntimeError("upstream down")
+        content = [TextContent(type="text", text=json.dumps(self._payload))]
+        return CallToolResult(content=content)
+
+
+def test_call_tool_json_reads_a_call_tool_result() -> None:
+    require_mcp()
+    from tests.e2e.test_mcp_e2e import _call_tool_json
+
+    payload = {"count": 1, "rows": [{"id": 7}]}
+    server = _FakeServer(payload)
+
+    assert _call_tool_json(server, RateLimiter(0), "workout_list", {"limit": 1}) == payload
+    assert server.calls == [("workout_list", {"limit": 1})]
+
+
+def test_reap_orphans_deletes_only_e2e_workouts() -> None:
+    require_mcp()
+    from tests.e2e.test_mcp_workout_writes_e2e import _reap_orphans
+
+    server = _FakeServer({"rows": [
+        {"id": 1, "name": "Tempo run"},
+        {"id": 2, "name": "__e2e_workout_mcp_left"},
+        {"id": 3, "name": None},
+    ]})
+
+    _reap_orphans(server, RateLimiter(0))
+
+    assert server.calls == [("workout_list", {"limit": 100}), ("workout_delete", {"workout_id": 2})]
+
+
+def test_reap_orphans_warns_when_the_list_fails() -> None:
+    require_mcp()
+    from tests.e2e.test_mcp_workout_writes_e2e import _reap_orphans
+
+    with pytest.warns(UserWarning, match="workout_list failed.*upstream down"):
+        _reap_orphans(_FakeServer({}, fail_on="workout_list"), RateLimiter(0))
+
+
+def test_safe_delete_warns_with_the_workout_id_on_failure() -> None:
+    require_mcp()
+    from tests.e2e.test_mcp_workout_writes_e2e import _safe_delete
+
+    with pytest.warns(UserWarning, match="workout 42 .*upstream down"):
+        _safe_delete(_FakeServer({}, fail_on="workout_delete"), RateLimiter(0), 42)
 
 
 def test_rate_limiter_wait_uses_last_completed_timestamp(mocker):

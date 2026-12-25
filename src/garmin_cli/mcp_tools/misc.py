@@ -73,7 +73,7 @@ def _report_specs(kind: str, anchor: date) -> tuple[date, list[ReportSection]]:
             ("readiness", lambda: get_training_readiness_range(anchor, anchor), serialize_training_readiness),
             ("body_battery", lambda: get_body_battery_range(anchor, anchor), serialize_body_battery),
             # calendar_rows already serializes; list() only satisfies the spec shape.
-            ("planned_today", lambda: calendar_rows(anchor, anchor), list),
+            ("planned_today", lambda: calendar_rows(anchor, anchor, strict=False), list),
         ]
     elif kind == "evening":
         window_from = anchor
@@ -84,7 +84,7 @@ def _report_specs(kind: str, anchor: date) -> tuple[date, list[ReportSection]]:
             ("stress", lambda: get_stress_range(anchor, anchor), serialize_stress),
             ("body_battery", lambda: get_body_battery_range(anchor, anchor), serialize_body_battery),
             ("activities_today", lambda: list_activities(20, 0, None, None, anchor, anchor), serialize_activity_summary),
-            ("planned_tomorrow", lambda: calendar_rows(tomorrow, tomorrow), list),
+            ("planned_tomorrow", lambda: calendar_rows(tomorrow, tomorrow, strict=False), list),
         ]
     else:  # weekly
         window_from = anchor - timedelta(days=6)

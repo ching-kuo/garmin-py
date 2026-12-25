@@ -201,7 +201,7 @@ def collect_reconciliation(start: date, end: date, detail: str, max_activities: 
                     )
                     continue
                 workout_raw = workout_futures[row["planned"]["workout_id"]].result() or {}
-                workout_rows = serialize_workout_detail(workout_raw)
+                workout_rows = serialize_workout_detail(workout_raw, ignore_step_notes=True)
                 workout = workout_rows[0] if workout_rows else {}
                 splits = lap_futures[activity_id].result() or {}
                 laps = serialize_activity_laps(

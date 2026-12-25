@@ -653,6 +653,51 @@ class TestSerializeWorkoutDetailStructure:
             }],
         }
 
+    @pytest.mark.parametrize(
+        ("note", "blocked"), [(None, False), ("", False), (" ", False), ("Keep it relaxed", True)]
+    )
+    def test_step_note_blocks_write_projection(self, note: str | None, blocked: bool) -> None:
+        # The write schema has no step note; a rewrite would erase it.
+        def step(description: str | None) -> dict[str, Any]:
+            return {
+                "type": "ExecutableStepDTO",
+                "stepType": {"stepTypeKey": "interval"},
+                "endCondition": {"conditionTypeKey": "time"},
+                "endConditionValue": 300,
+                "description": description,
+            }
+
+        raw = {
+            "workoutName": "Easy Run",
+            "sportType": {"sportTypeKey": "running"},
+            "workoutSegments": [{"workoutSteps": [
+                step(note),
+                {
+                    "type": "RepeatGroupDTO",
+                    "stepType": {"stepTypeKey": "repeat"},
+                    "numberOfIterations": 2,
+                    "workoutSteps": [step(None), step(note)],
+                },
+            ]}],
+        }
+        simple = {"type": "interval", "duration": {"type": "time", "value": 300}}
+        projection = {
+            "name": "Easy Run",
+            "sport": "running",
+            "steps": [simple, {"type": "repeat", "count": 2, "steps": [simple, simple]}],
+        }
+
+        row = serialize_workout_detail(raw)[0]
+
+        assert row["write_compatible"] is (not blocked)
+        assert row["write_projection"] == (None if blocked else projection)
+        assert row["write_incompatibilities"] == ([
+            {"path": "segments[0].steps[0].description", "reason": "unsupported_step_note"},
+            {"path": "segments[0].steps[1].steps[1].description", "reason": "unsupported_step_note"},
+        ] if blocked else [])
+        # Read-only comparisons can opt out: a note does not change the prescription.
+        assert serialize_workout_detail(raw, ignore_step_notes=True)[0]["write_projection"] == projection
+
     def test_live_cadence_key_and_null_rest_target_round_trip(self) -> None:
         def step(order: int, step_type: str, **extra: Any) -> dict[str, Any]:
             return {

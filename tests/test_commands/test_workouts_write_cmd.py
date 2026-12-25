@@ -321,6 +321,24 @@ class TestWorkoutUpdateCommand:
         assert row["wire_payload"]["workoutId"] == 12345
         update.assert_not_called()
 
+    @pytest.mark.parametrize("flags", [[], ["--dry-run"]])
+    def test_update_steps_of_multi_segment_workout_is_rejected(
+        self, mocker: Any, tmp_path: Any, flags: list[str]
+    ) -> None:
+        mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
+        mocker.patch(
+            "garmin_cli.commands.workouts.get_workout",
+            return_value={**_SAMPLE_EXISTING_WORKOUT, "workoutSegments": [{"segmentOrder": 1}, {"segmentOrder": 2}]},
+        )
+        update = mocker.patch("garmin_cli.commands.workouts.update_workout")
+        f = tmp_path / "update.json"
+        f.write_text(json.dumps({"steps": _SAMPLE_WORKOUT_PAYLOAD["steps"]}))
+        result = CliRunner(mix_stderr=False).invoke(cli, ["--json", "workout", "update", "12345", str(f), *flags])
+        assert result.exit_code == 1
+        assert "INVALID_INPUT" in result.output + result.stderr
+        assert "2 segments" in result.output + result.stderr
+        update.assert_not_called()
+
     def test_update_exit_code_0(self, mocker: Any, tmp_path: Any) -> None:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mocker.patch(

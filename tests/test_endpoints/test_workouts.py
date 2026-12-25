@@ -472,6 +472,15 @@ class TestCalendarIncludesScheduledByPeriod:
             get_calendar_range(date(2026, 3, 11), date(2026, 3, 17), strict=True)
         assert get_calendar_range(date(2026, 3, 11), date(2026, 3, 17)) == [on_calendar]
 
+    def test_strict_read_does_not_retry_the_by_period_lookup(self, mocker: Any) -> None:
+        # A retried lookup would be merged with pages read before the wait.
+        mock_garth = self._patch(mocker, [], _http_error(503))
+
+        with pytest.raises(GarminCliError):
+            get_calendar_range(date(2026, 3, 11), date(2026, 3, 11), strict=True)
+        lookups = [call for call in mock_garth.connectapi.call_args_list if "workoutScheduleByPeriod" in call.args[0]]
+        assert len(lookups) == 1
+
     def test_by_period_rate_limit_still_fails_the_calendar(self, mocker: Any) -> None:
         self._patch(mocker, [], _http_error(429))
 

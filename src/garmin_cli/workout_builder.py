@@ -243,6 +243,10 @@ def merge_workout_payload(existing: dict, user_input: dict) -> tuple[dict, list[
     Returns:
         Tuple of (merged_dict, warnings_list).
         warnings_list contains one entry per read-only field that user_input tried to set.
+
+    Raises:
+        GarminCliError: INVALID_INPUT when new steps cannot be merged safely
+            (several stored segments, or no usable stored sport).
     """
     merged = copy.deepcopy(existing)
     warnings: list[str] = []
@@ -271,6 +275,16 @@ def merge_workout_payload(existing: dict, user_input: dict) -> tuple[dict, list[
         merged["description"] = user_input["description"]
 
     if "steps" in user_input:
+        stored_segments = merged.get("workoutSegments")
+        if isinstance(stored_segments, list) and len(stored_segments) > 1:
+            # The simplified schema builds one segment; the others would be lost.
+            raise GarminCliError(
+                error=(
+                    f"Existing workout has {len(stored_segments)} segments; 'steps' describes a single "
+                    "segment and cannot replace them. Omit 'steps' to update other fields."
+                ),
+                error_code="INVALID_INPUT",
+            )
         # Reuse the stored sport as-is: Garmin sub-sports (trail_running,
         # road_biking, ...) are outside SPORT_TYPES but valid to keep.
         stored = merged.get("sportType")

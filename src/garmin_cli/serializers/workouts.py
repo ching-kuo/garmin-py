@@ -222,6 +222,9 @@ def _normalize_workout_step(step: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+_STEP_NOTE_REASON = "unsupported_step_note"
+
+
 def _workout_step_to_write_input(
     step: dict[str, Any], path: str, reasons: list[dict[str, str]], repeat_depth: int = 0
 ) -> dict[str, Any] | None:
@@ -229,6 +232,10 @@ def _workout_step_to_write_input(
     if step_type not in STEP_TYPES:
         reasons.append({"path": path, "reason": "unsupported_step_type"})
         return None
+    raw = step.get("raw")
+    if isinstance(raw, dict) and str(raw.get("description") or "").strip():
+        # The write schema has no step note; a rewrite would drop it.
+        reasons.append({"path": f"{path}.description", "reason": _STEP_NOTE_REASON})
     if step_type == "repeat":
         if repeat_depth:
             reasons.append({"path": path, "reason": "nested_repeat"})
@@ -258,7 +265,6 @@ def _workout_step_to_write_input(
         reasons.append({"path": f"{path}.duration.value", "reason": "invalid_duration"})
         return None
 
-    raw = step.get("raw")
     if isinstance(raw, dict) and _has_secondary_target(raw):
         # The write schema has no secondary target; a rewrite would drop it.
         reasons.append({"path": f"{path}.secondary_target", "reason": "unsupported_secondary_target"})
@@ -295,7 +301,7 @@ def _workout_step_to_write_input(
 
 
 def _write_projection(
-    workout: dict[str, Any], row: dict[str, Any]
+    workout: dict[str, Any], row: dict[str, Any], ignore_step_notes: bool
 ) -> tuple[dict[str, Any] | None, list[dict[str, str]]]:
     reasons: list[dict[str, str]] = []
     segments = row["segments"]
@@ -309,6 +315,8 @@ def _write_projection(
         _workout_step_to_write_input(step, f"segments[0].steps[{index}]", reasons)
         for index, step in enumerate(normalized_steps)
     ]
+    if ignore_step_notes:
+        reasons = [item for item in reasons if item["reason"] != _STEP_NOTE_REASON]
     if reasons or any(step is None for step in steps):
         return None, reasons
     projection: dict[str, Any] = {
@@ -347,7 +355,12 @@ def _legacy_flat_step(step: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def serialize_workout_detail(raw: Any) -> list[dict[str, Any]]:
+def serialize_workout_detail(raw: Any, *, ignore_step_notes: bool = False) -> list[dict[str, Any]]:
+    """Serialize one stored workout, with a write projection when it can be rewritten without loss.
+
+    *ignore_step_notes* keeps the projection of a workout whose only loss is
+    step notes. Use it only to compare the prescription, never to write back.
+    """
     workout = raw if isinstance(raw, dict) else {}
     row = _normalize_workout_base(workout)
     segments: list[dict[str, Any]] = []
@@ -378,7 +391,7 @@ def serialize_workout_detail(raw: Any) -> list[dict[str, Any]]:
     row["steps_summary"] = " > ".join(
         step_type for step in structured_steps if (step_type := step.get("step_type"))
     )
-    projection, reasons = _write_projection(workout, row)
+    projection, reasons = _write_projection(workout, row, ignore_step_notes)
     row["write_compatible"] = projection is not None
     row["write_projection"] = projection
     row["write_incompatibilities"] = reasons

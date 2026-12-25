@@ -51,7 +51,8 @@ def calendar_with_projections(start: date, end: date) -> tuple[Rows, dict[int, d
     Only rows with a known schedule id can satisfy an entry, so only their
     templates are read, concurrently in workout-id order (see ``_fan_out``); a
     template Garmin no longer has gets no projection, and any other failure
-    (the first in that order) propagates.
+    (the first in that order) propagates. An incomplete calendar read raises:
+    a missing row would read as a free date or a finished removal.
     """
     calendar = calendar_rows(start, end)
     projections: dict[int, dict[str, Any] | None] = {}
@@ -62,7 +63,8 @@ def calendar_with_projections(start: date, end: date) -> tuple[Rows, dict[int, d
     })
     for workout_id, raw in zip(scheduled, _fan_out(_template_or_none, scheduled), strict=True):
         if raw is not None:
-            projections[workout_id] = serialize_workout_detail(raw)[0].get("write_projection")
+            # Compared only, never written back: a step note is not a different workout.
+            projections[workout_id] = serialize_workout_detail(raw, ignore_step_notes=True)[0].get("write_projection")
     return calendar, projections
 
 
@@ -140,8 +142,22 @@ def _restore_sources(removed_sources: Rows, claimed: set[int], operations: Rows)
             day = date.fromisoformat(str(source_date))  # a bad value fails this op only
             if not isinstance(workout_id, int):
                 raise GarminCliError("Removed source has no workout id.", "INTERNAL_ERROR")
-            before = schedule_ids(calendar_rows(day, day))
+            # A failed snapshot must not stop the restore; only a write that
+            # returns no id needs the snapshot as proof.
+            before: set[Any] = set()
+            snapshot_error: Exception | None = None
+            try:
+                before = schedule_ids(calendar_rows(day, day))
+            except Exception as exc:
+                snapshot_error = exc
             new_id = extract_id(schedule_workout(workout_id, day), "workoutScheduleId")
+            if new_id is not None:
+                # Garmin's id for the restore: named even if it cannot be
+                # verified, and never to be taken for another restore's row.
+                operation["restored_schedule_id"] = new_id
+                claimed.add(new_id)
+            elif snapshot_error is not None:
+                raise snapshot_error
             restored_id = landed_schedule(day, new_id, workout_id, before | claimed)
             if restored_id is not None:
                 claimed.add(restored_id)
@@ -246,18 +262,17 @@ def apply_training_plan(plan: dict[str, Any]) -> dict[str, Any]:
                 for row in live_rows:
                     (destination_rows if claims_row(vacated, row, entry_id) else vacated_rows).append(row)
                 existing = find_schedule(destination_rows, workout_id)
+                # Unknown until the write is proven.
+                schedule_op = {
+                    "entry_id": entry_id,
+                    "action": "schedule",
+                    "date": entry["date"],
+                    "workout_id": workout_id,
+                    "state": "unknown",
+                }
                 if existing is not None:
                     destination_schedule_id = existing.get("workout_schedule_id")
-                    operations.append(
-                        {
-                            "entry_id": entry_id,
-                            "action": "schedule",
-                            "date": entry["date"],
-                            "workout_id": workout_id,
-                            "state": "no_op",
-                            "workout_schedule_id": destination_schedule_id,
-                        }
-                    )
+                    operations.append({**schedule_op, "state": "no_op", "workout_schedule_id": destination_schedule_id})
                 else:
                     # An occupied destination is tolerated only when every
                     # occupant is the entry's own source (same-date replace)
@@ -277,39 +292,25 @@ def apply_training_plan(plan: dict[str, Any]) -> dict[str, Any]:
                         if may_have_landed(exc):
                             unidentified_write = True
                             _keep_template(new_templates, workout_id)
-                            operations.append(
-                                {
-                                    "entry_id": entry_id,
-                                    "action": "schedule",
-                                    "date": entry["date"],
-                                    "workout_id": workout_id,
-                                    "state": "unknown",
-                                }
-                            )
+                            operations.append(schedule_op)
                         raise
                     # Compensation only ever touches an id our own write returned.
                     schedule_id = extract_id(raw_schedule, "workoutScheduleId")
                     if schedule_id is not None:
                         new_schedules.append(schedule_id)
+                        schedule_op["workout_schedule_id"] = schedule_id
                     else:
                         unidentified_write = True
                         _keep_template(new_templates, workout_id)
+                    # Reported before it is verified, so a failed verification still names the write.
+                    operations.append(schedule_op)
                     destination_schedule_id = landed_schedule(
                         destination, schedule_id, workout_id, schedule_ids(live_rows) | claimed
                     )
                     if destination_schedule_id is None:
                         raise GarminCliError("New schedule could not be verified.", "SERVER_ERROR")
                     claimed.add(destination_schedule_id)
-                    operations.append(
-                        {
-                            "entry_id": entry_id,
-                            "action": "schedule",
-                            "date": entry["date"],
-                            "workout_id": workout_id,
-                            "workout_schedule_id": destination_schedule_id,
-                            "state": "verified",
-                        }
-                    )
+                    schedule_op.update(state="verified", workout_schedule_id=destination_schedule_id)
             if source_id is not None and source_id != destination_schedule_id:
                 if not is_positive_id(destination_schedule_id):
                     # Never remove a source without a verified destination.
@@ -334,7 +335,7 @@ def apply_training_plan(plan: dict[str, Any]) -> dict[str, Any]:
             # The snapshot may be stale by now: delete only where the plan saw it.
             # A failed read raises, so nothing is deleted and compensation runs.
             day = date.fromisoformat(source["date"])
-            if not has_schedule(calendar_rows(day, day, strict=True), schedule_id):
+            if not has_schedule(calendar_rows(day, day), schedule_id):
                 conflicts.append({**owner, "reason": "source_schedule_changed"})
                 raise GarminCliError("A source schedule moved before its removal.", "INVALID_INPUT")
             remove_source(schedule_id, source, last=index == len(pending) - 1)

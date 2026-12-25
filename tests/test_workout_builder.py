@@ -549,6 +549,33 @@ class TestMergeWorkoutPayload:
         result, _ = merge_workout_payload(existing, {"steps": steps, "sport": "cycling"})
         assert result["workoutSegments"][0]["sportType"]["sportTypeKey"] == "cycling"
 
+    @pytest.mark.parametrize("extra", [{}, {"sport": "running"}])
+    def test_steps_update_rejects_multi_segment_workout(self, extra: dict) -> None:
+        from garmin_cli.exceptions import GarminCliError
+
+        existing = _existing_workout()
+        existing["sportType"] = {"sportTypeId": 5, "sportTypeKey": "multi_sport"}
+        existing["workoutSegments"] = [
+            {"segmentOrder": 1, "sportType": {"sportTypeId": 1, "sportTypeKey": "running"}, "workoutSteps": []},
+            {"segmentOrder": 2, "sportType": {"sportTypeId": 2, "sportTypeKey": "cycling"}, "workoutSteps": []},
+        ]
+        before = copy.deepcopy(existing)
+        steps = [{"type": "interval", "duration": {"type": "time", "value": 300}}]
+        with pytest.raises(GarminCliError, match="2 segments") as excinfo:
+            merge_workout_payload(existing, {"steps": steps, **extra})
+        assert excinfo.value.error_code == "INVALID_INPUT"
+        assert existing == before
+        # Fields other than steps stay editable, with every segment kept.
+        result, _ = merge_workout_payload(existing, {"name": "Brick"})
+        assert result["workoutSegments"] == before["workoutSegments"]
+
+    def test_steps_update_replaces_the_only_segment(self) -> None:
+        steps = [{"type": "interval", "duration": {"type": "time", "value": 300}}]
+        result, warnings = merge_workout_payload(_existing_workout(), {"steps": steps})
+        (segment,) = result["workoutSegments"]
+        assert [step["endConditionValue"] for step in segment["workoutSteps"]] == [300]
+        assert warnings == []
+
     def test_projected_steps_only_update_of_stored_fixture(self) -> None:
         import json
         from pathlib import Path

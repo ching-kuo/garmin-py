@@ -356,7 +356,7 @@ Several JSON payloads are normalized for agent-safe output:
 - `performance vo2max` returns `date`, `vo2max`, `sport`
 - `performance zones` returns one row per heart-rate or power zone: `kind` (`heart_rate` or `power`), `sport`, `zone`, `low`, `high` (the next zone's floor, exclusive; the top heart-rate zone ends at Garmin's max HR, the top power zone is null), `unit` (`bpm` or `W`); power zones cover cycling and running
 - `workout calendar` includes compatibility `id` plus explicit `workout_id` and `workout_schedule_id`, and also lists Garmin Coach (adaptive plan) sessions that Garmin's calendar pages omit
-- `workout get` includes recursive `segments`, compatibility `steps`/`steps_summary`, and a `write_projection` only when the workout fits the simplified write schema
+- `workout get` includes recursive `segments`, compatibility `steps`/`steps_summary`, and a `write_projection` only when the workout fits the simplified write schema (`write_incompatibilities` says why not, for example `multiple_segments` or `unsupported_step_note` for steps that carry notes)
 - `health hrv` reads `lastNightAvg` and still falls back to legacy `lastNight`
 
 ## Date Range Options
@@ -625,4 +625,4 @@ Tests that write to Garmin require a second opt-in and are never part of the def
 pytest tests/e2e/test_calendar_probe_e2e.py --e2e --e2e-writes
 ```
 
-That probe creates, schedules, unschedules, and deletes a temporary workout. It is intended for maintainer-run identifier verification only.
+That probe creates, schedules, unschedules, and deletes a temporary workout. It is intended for maintainer-run identifier verification only. The workout write suites (`tests/e2e/test_workout_crud_e2e.py`, `tests/e2e/test_mcp_workout_writes_e2e.py`) need the same two flags; they create, update, schedule and delete temporary workouts, and the MCP suite deletes leftover `__e2e_workout_mcp_*` workouts it finds when it finishes, so do not run two write-enabled runs against one account at the same time.

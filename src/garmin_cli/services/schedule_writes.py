@@ -13,8 +13,11 @@ from garmin_cli.workout_schema import is_positive_id
 Rows = list[dict[str, Any]]
 
 
-def calendar_rows(start: date, end: date, *, strict: bool = False) -> Rows:
-    """Serialized calendar rows; *strict* raises unless the read is complete."""
+def calendar_rows(start: date, end: date, *, strict: bool = True) -> Rows:
+    """Serialized calendar rows; raises unless the read is complete (*strict*, the default).
+
+    Writes decide on these rows, so only a display may pass ``strict=False``.
+    """
     return serialize_calendar_workout({"calendarItems": get_calendar_range(start, end, strict=strict)})
 
 
@@ -31,7 +34,7 @@ def source_gone(schedule_id: int, day: Any) -> bool | None:
     """Whether *schedule_id* is no longer on *day*; None when no complete read is possible."""
     try:
         parsed = day if isinstance(day, date) else date.fromisoformat(day)
-        return not has_schedule(calendar_rows(parsed, parsed, strict=True), schedule_id)
+        return not has_schedule(calendar_rows(parsed, parsed), schedule_id)
     except Exception:
         return None
 

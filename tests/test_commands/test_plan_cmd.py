@@ -10,7 +10,7 @@ import pytest
 from click.testing import CliRunner
 
 from garmin_cli.cli import cli
-from tests.helpers import require_mcp
+from tests.helpers import make_http_error, require_mcp
 
 PLAN = {
     "name": "July block",
@@ -153,6 +153,19 @@ class TestPreview:
         result = _invoke(["plan", "preview", _plan_file(tmp_path)])
         assert result.exit_code == 1
         assert "destination_occupied" in result.stdout
+
+    def test_incomplete_calendar_read_is_an_error_not_a_diff(self, mocker: Any, tmp_path: Path) -> None:
+        def connectapi(path: str, **_: Any) -> Any:
+            if "workoutScheduleByPeriod" in path:
+                raise make_http_error(503)
+            return {"calendarItems": []}
+
+        mocker.patch("garmin_cli.commands.plan.ensure_authenticated")
+        mocker.patch("garmin_cli.endpoints.workouts.garth").connectapi.side_effect = connectapi
+        result = _invoke(["--json", "plan", "preview", _plan_file(tmp_path)])
+        assert result.exit_code == 1
+        envelope = json.loads(result.stdout)
+        assert (envelope["ok"], envelope["error_code"]) == (False, "SERVER_ERROR")
 
     def test_invalid_plan_is_invalid_input_before_auth(self, mocker: Any, tmp_path: Path) -> None:
         auth = mocker.patch("garmin_cli.commands.plan.ensure_authenticated")

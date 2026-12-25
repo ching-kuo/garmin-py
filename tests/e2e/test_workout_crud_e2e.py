@@ -10,6 +10,7 @@ import pytest
 
 from tests.e2e.conftest import assert_envelope_ok, assert_exit_ok
 
+pytestmark = [pytest.mark.e2e, pytest.mark.e2e_writes]
 
 MINIMAL_WORKOUT: dict = {
     "name": "__test_garmin_cli_e2e",
@@ -29,7 +30,6 @@ def _schedule_args() -> list[str]:
     return [(date.today() + timedelta(days=90)).isoformat(), "--allow-multiple"]
 
 
-@pytest.mark.e2e
 def test_workout_create_schedule_delete(run_cli: Any, tmp_path: Any) -> None:
     """Full CRUD flow: create -> verify -> schedule -> delete."""
     unique_name = f"__test_garmin_cli_{uuid.uuid4().hex[:8]}"
@@ -62,7 +62,6 @@ def test_workout_create_schedule_delete(run_cli: Any, tmp_path: Any) -> None:
             assert_exit_ok(result)
 
 
-@pytest.mark.e2e
 def test_workout_create_update_delete(run_cli: Any, tmp_path: Any) -> None:
     """CRUD flow: create -> update name -> delete."""
     unique_name = f"__test_garmin_cli_{uuid.uuid4().hex[:8]}"
@@ -97,7 +96,6 @@ def test_workout_create_update_delete(run_cli: Any, tmp_path: Any) -> None:
             assert_exit_ok(result)
 
 
-@pytest.mark.e2e
 def test_workout_create_returns_workout_id(run_cli: Any, tmp_path: Any) -> None:
     """Verify create returns a valid numeric workout ID."""
     unique_name = f"__test_garmin_cli_{uuid.uuid4().hex[:8]}"
@@ -122,7 +120,6 @@ def test_workout_create_returns_workout_id(run_cli: Any, tmp_path: Any) -> None:
             run_cli(["workout", "delete", str(created_id), "--confirm"])
 
 
-@pytest.mark.e2e
 def test_workout_delete_nonexistent_returns_error(run_cli: Any) -> None:
     """Deleting a non-existent workout should return an error.
 
@@ -136,7 +133,6 @@ def test_workout_delete_nonexistent_returns_error(run_cli: Any) -> None:
     assert parsed.get("error_code") in ("NOT_FOUND", "AUTH_FAILED")
 
 
-@pytest.mark.e2e
 def test_workout_schedule_returns_schedule_id(run_cli: Any, tmp_path: Any) -> None:
     """Verify schedule returns a workout_schedule_id."""
     unique_name = f"__test_garmin_cli_{uuid.uuid4().hex[:8]}"

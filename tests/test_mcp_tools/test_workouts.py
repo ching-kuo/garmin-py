@@ -415,6 +415,28 @@ class TestMcpWorkoutUpdate:
         assert wire_step["targetType"] == {"workoutTargetTypeId": 4, "workoutTargetTypeKey": "heart.rate.zone"}
         assert (wire_step["targetValueOne"], wire_step["targetValueTwo"], wire_step["zoneNumber"]) == (145, 155, None)
 
+    @pytest.mark.parametrize("dry_run", [False, True])
+    def test_steps_update_of_multi_segment_workout_is_rejected(self, mocker: Any, dry_run: bool) -> None:
+        mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
+        segments = _EXISTING_WORKOUT["workoutSegments"] * 2
+        mocker.patch(
+            "garmin_cli.mcp_tools.workouts.get_workout",
+            return_value={**_EXISTING_WORKOUT, "workoutSegments": segments},
+        )
+        update = mocker.patch("garmin_cli.mcp_tools.workouts.update_workout")
+        log = mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
+        steps = [{"type": "interval", "duration": {"type": "time", "value": 600}}]
+
+        with pytest.raises(ToolError, match="INVALID_INPUT.*2 segments"):
+            _call(
+                create_mcp_server(_config()),
+                "workout_update",
+                {"workout_id": 42, "workout": {"steps": steps}, "dry_run": dry_run},
+            )
+
+        update.assert_not_called()
+        assert log.call_args.args[0].outcome == "failed-validation"
+
     def test_live_update_calls_both_get_and_update(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
         mocker.patch(

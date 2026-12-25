@@ -38,7 +38,7 @@ def schedule_workout_once(workout_id: int, day: date, *, allow_multiple: bool = 
     workout. Logged activities on the date are ignored.
     """
     # Strict: an incomplete read could hide a schedule and cause a duplicate.
-    scheduled = [row for row in calendar_rows(day, day, strict=True) if is_schedule_row(row)]
+    scheduled = [row for row in calendar_rows(day, day) if is_schedule_row(row)]
     existing = find_schedule(scheduled, workout_id)
     if existing is not None:
         return {
