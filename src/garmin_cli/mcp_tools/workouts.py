@@ -1,9 +1,4 @@
-"""Workout MCP tools (list, get, calendar, create, schedule, update, delete, unschedule, send).
-
-The generic write-audit machinery (``WriteLogEvent`` / ``_WriteAudit`` /
-``_write_audit``) lives in :mod:`garmin_cli.mcp_tools._audit`; this module
-keeps only its own ``_emit_write_log`` sink and workout-specific helpers.
-"""
+"""Workout MCP tools (list, get, calendar, create, schedule, update, delete, unschedule, send)."""
 from __future__ import annotations
 
 from typing import Any, cast
@@ -23,6 +18,7 @@ from garmin_cli.endpoints.workouts import (
     unschedule_workout,
     update_workout,
 )
+from garmin_cli.exceptions import GarminCliError
 from garmin_cli.mcp_tools._audit import WriteLogEvent, _emit_audit, _write_audit
 from garmin_cli.mcp_tools._shared import (
     StrictId,
@@ -191,7 +187,12 @@ def register_workout_tools(mcp: MCPServer, config: CliConfig) -> None:
 
             ensure_authenticated(config)
             existing = get_workout(workout_id)
-            merged, warnings = merge_workout_payload(existing, data)
+            try:
+                merged, warnings = merge_workout_payload(existing, data)
+            except GarminCliError as exc:
+                # The stored workout rules the input out: same row as a schema violation.
+                audit.fail_validation(1)
+                return _validation_envelope([exc.error])
 
             if dry_run:
                 audit.dry_run()

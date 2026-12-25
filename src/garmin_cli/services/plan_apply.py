@@ -1,8 +1,4 @@
-"""Live application of training plans, with rollback of this call's writes.
-
-Shared by front-ends; the MCP registrar in :mod:`garmin_cli.mcp_tools.training_plan`
-only validates arguments, audits, and calls these functions.
-"""
+"""Live application of training plans, with rollback of this call's writes."""
 
 from __future__ import annotations
 
@@ -93,17 +89,21 @@ def _keep_template(new_templates: list[int], workout_id: int) -> None:
         new_templates.remove(workout_id)
 
 
-def _compensate_new(new_schedules: list[int], new_templates: list[int], operations: Rows) -> bool:
+def _compensate_new(new_schedules: Rows, new_templates: list[int], operations: Rows) -> bool:
     """Remove only resources created in this invocation, in reverse order.
 
+    *new_schedules* holds the schedule operations whose id Garmin returned.
     Each cleanup is independent: a failure (of any exception type) is recorded
     and the remaining cleanups still run.
     """
     successful = True
-    for schedule_id in reversed(new_schedules):
+    for schedule_op in reversed(new_schedules):
+        schedule_id = schedule_op["workout_schedule_id"]
         try:
             unschedule_workout(schedule_id)
             operations.append({"action": "unschedule", "schedule_id": schedule_id, "state": "compensated"})
+            # The write is undone, whether or not it had been verified.
+            schedule_op["state"] = "compensated"
         except Exception as exc:
             successful = False
             operations.append(
@@ -177,7 +177,7 @@ def apply_training_plan(plan: dict[str, Any]) -> dict[str, Any]:
         return {**preview, "outcome": "partial"}
     operations: Rows = []
     conflicts: list[dict[str, str]] = []
-    new_schedules: list[int] = []
+    new_schedules: Rows = []  # schedule operations whose id Garmin returned
     new_templates: list[int] = []
     claimed: set[int] = set()  # schedule ids attributed to this call's writes
     removed_sources: Rows = []
@@ -297,8 +297,8 @@ def apply_training_plan(plan: dict[str, Any]) -> dict[str, Any]:
                     # Compensation only ever touches an id our own write returned.
                     schedule_id = extract_id(raw_schedule, "workoutScheduleId")
                     if schedule_id is not None:
-                        new_schedules.append(schedule_id)
                         schedule_op["workout_schedule_id"] = schedule_id
+                        new_schedules.append(schedule_op)
                     else:
                         unidentified_write = True
                         _keep_template(new_templates, workout_id)

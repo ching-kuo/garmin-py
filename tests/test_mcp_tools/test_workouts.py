@@ -1,4 +1,4 @@
-"""Workout MCP tool tests (moved from test_mcp_server.py; assertions unchanged)."""
+"""Workout MCP tool tests."""
 from __future__ import annotations
 
 import asyncio
@@ -59,8 +59,6 @@ _VALID_WORKOUT = {
 
 
 class TestMcpWorkoutCreate:
-    """workout_create: validate / build / dry_run / live / errors / logging."""
-
     def test_live_create_happy_path(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
         create = mocker.patch(
@@ -149,7 +147,7 @@ class TestMcpWorkoutCreate:
         assert event.errors_count == len(row["errors"])
 
     def test_validation_warmupp_typo(self, mocker: Any) -> None:
-        """AE5: a step with type='warmupp' is rejected by the input schema, naming the path."""
+        """A step with type='warmupp' is rejected by the input schema, naming the path."""
         mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
         create = mocker.patch("garmin_cli.mcp_tools.workouts.create_workout")
         mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
@@ -171,7 +169,6 @@ class TestMcpWorkoutCreate:
         create.assert_not_called()
 
     def test_dry_run_with_validation_errors(self, mocker: Any) -> None:
-        """dry_run=True does not bypass validation."""
         mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
         create = mocker.patch("garmin_cli.mcp_tools.workouts.create_workout")
         mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
@@ -202,7 +199,6 @@ class TestMcpWorkoutCreate:
         assert event.outcome == "failed-auth"
 
     def test_dry_run_skips_auth_failure(self, mocker: Any) -> None:
-        """dry_run=True does not call ensure_authenticated even when it would fail."""
         auth = mocker.patch(
             "garmin_cli.mcp_tools.workouts.ensure_authenticated",
             side_effect=GarminCliError(error="No usable saved session", error_code="AUTH_MISSING"),
@@ -427,13 +423,16 @@ class TestMcpWorkoutUpdate:
         log = mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
         steps = [{"type": "interval", "duration": {"type": "time", "value": 600}}]
 
-        with pytest.raises(ToolError, match="INVALID_INPUT.*2 segments"):
-            _call(
-                create_mcp_server(_config()),
-                "workout_update",
-                {"workout_id": 42, "workout": {"steps": steps}, "dry_run": dry_run},
-            )
+        result = _call(
+            create_mcp_server(_config()),
+            "workout_update",
+            {"workout_id": 42, "workout": {"steps": steps}, "dry_run": dry_run},
+        )
 
+        # A rule violation the client can correct: the documented ok=false row, not a tool error.
+        row = result["rows"][0]
+        assert (row["ok"], row["error_code"]) == (False, "INVALID_INPUT")
+        assert "2 segments" in row["errors"][0]
         update.assert_not_called()
         assert log.call_args.args[0].outcome == "failed-validation"
 
@@ -459,7 +458,6 @@ class TestMcpWorkoutUpdate:
         called_workout_id, called_payload = update.call_args.args
         assert called_workout_id == 42
         assert called_payload["workoutName"] == "New Name"
-        # The merged payload preserves the existing workoutId and atpPlanId.
         assert called_payload["workoutId"] == 42
         assert called_payload["atpPlanId"] == 7
         event = log.call_args.args[0]
@@ -559,7 +557,6 @@ class TestMcpWorkoutUpdate:
         update.assert_not_called()
 
     def test_get_workout_404(self, mocker: Any) -> None:
-        """When the workout to update doesn't exist, fail before writing."""
         mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.workouts.get_workout",
@@ -668,7 +665,7 @@ class TestMcpWorkoutDelete:
     def test_upstream_not_found_or_auth_failed(
         self, mocker: Any, error_code: str
     ) -> None:
-        """AE4: Garmin returns NOT_FOUND or AUTH_FAILED for inaccessible IDs."""
+        """Garmin returns NOT_FOUND or AUTH_FAILED for inaccessible IDs."""
         mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.workouts.delete_workout",

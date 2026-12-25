@@ -146,7 +146,8 @@ def test_apply_cleans_returned_schedule_when_verification_fails(mocker: Any) -> 
     mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
     mocker.patch(
         "garmin_cli.services.schedule_writes.get_calendar_range",
-        side_effect=[[], [], []],
+        # Plan snapshot, destination, then the two reads that fail to find id 99.
+        side_effect=[[], [], [], []],
     )
     mocker.patch(
         "garmin_cli.services.plan_apply.schedule_workout",
@@ -159,6 +160,8 @@ def test_apply_cleans_returned_schedule_when_verification_fails(mocker: Any) -> 
 
     assert result["complete"] is False
     assert result["outcome"] == "compensated"
+    # Complete reads that do not show the id, not a failed read.
+    assert result["errors"] == [{"error_code": "SERVER_ERROR", "message": "Plan application did not complete."}]
     unschedule.assert_called_once_with(99)
 
 
@@ -281,7 +284,8 @@ def test_apply_keeps_new_template_if_schedule_cleanup_fails(mocker: Any) -> None
     mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
     mocker.patch(
         "garmin_cli.services.schedule_writes.get_calendar_range",
-        side_effect=[[], [], []],
+        # Plan snapshot, destination, then the two reads that fail to find id 99.
+        side_effect=[[], [], [], []],
     )
     mocker.patch(
         "garmin_cli.services.plan_apply.create_workout",
@@ -317,6 +321,7 @@ def test_apply_keeps_new_template_if_schedule_cleanup_fails(mocker: Any) -> None
     result = _call(server, "training_plan_apply", {"plan": plan})
 
     assert result["outcome"] == "unknown"
+    assert [error["error_code"] for error in result["errors"]] == ["SERVER_ERROR"]
     delete.assert_not_called()
 
 
@@ -508,7 +513,7 @@ def test_reschedule_unverified_destination_cleanup_failure_is_unknown(mocker: An
     mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
     mocker.patch(
         "garmin_cli.services.schedule_writes.get_calendar_range",
-        side_effect=[[{"date": "2026-07-05", "workoutId": 10, "workoutScheduleId": 50}], [], []],
+        side_effect=[[{"date": "2026-07-05", "workoutId": 10, "workoutScheduleId": 50}], [], [], []],
     )
     mocker.patch("garmin_cli.services.plan_reschedule.schedule_workout", return_value={"workoutScheduleId": 99})
     mocker.patch("garmin_cli.services.plan_reschedule.unschedule_workout", side_effect=RuntimeError("boom"))
@@ -523,6 +528,8 @@ def test_reschedule_unverified_destination_cleanup_failure_is_unknown(mocker: An
     assert result["operations"] == [
         {"action": "schedule", "state": "unknown", "schedule_id": 99, "error_code": "INTERNAL_ERROR"}
     ]
+    # The only failure is the cleanup's; verification read completely and found nothing.
+    assert result["errors"] == []
 
 
 @pytest.mark.parametrize(
@@ -627,6 +634,7 @@ def test_reschedule_cleans_unverified_destination(mocker: Any) -> None:
             [{"date": "2026-07-05", "workoutId": 10, "workoutScheduleId": 50}],
             [],
             [],
+            [],
         ],
     )
     mocker.patch(
@@ -647,6 +655,7 @@ def test_reschedule_cleans_unverified_destination(mocker: Any) -> None:
     )
 
     assert result["outcome"] == "compensated"
+    assert result["errors"] == []
     unschedule.assert_called_once_with(99)
 
 

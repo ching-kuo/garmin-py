@@ -16,7 +16,8 @@ Rows = list[dict[str, Any]]
 def calendar_rows(start: date, end: date, *, strict: bool = True) -> Rows:
     """Serialized calendar rows; raises unless the read is complete (*strict*, the default).
 
-    Writes decide on these rows, so only a display may pass ``strict=False``.
+    Writes decide on these rows, so pass ``strict=False`` only for display, or
+    where finding a known id is itself the proof.
     """
     return serialize_calendar_workout({"calendarItems": get_calendar_range(start, end, strict=strict)})
 
@@ -61,23 +62,28 @@ def landed_schedule(day: date, schedule_id: int | None, workout_id: int, exclude
     A returned *schedule_id* must appear with the same workout and date (a stale
     row of a deleted schedule never matches it). Without one, exactly one
     matching row must be new: absent from the pre-write snapshot and not
-    claimed by another write of this call (*excluded*). A failed read raises.
+    claimed by another write of this call (*excluded*). Seeing a returned id
+    is proof on any read; only its absence, and the id-less case, need a
+    complete read, and there a failed read raises.
     """
-    matches = [
-        row["workout_schedule_id"]
-        for row in calendar_rows(day, day)
-        if is_positive_id(row.get("workout_schedule_id"))
-        and row.get("workout_id") == workout_id
-        and row.get("date") == day.isoformat()
-    ]
-    if schedule_id is not None:
-        return schedule_id if schedule_id in matches else None
-    fresh = [match for match in matches if match not in excluded]
-    return fresh[0] if len(fresh) == 1 else None
+
+    def matches(*, strict: bool) -> list[Any]:
+        return [
+            row["workout_schedule_id"]
+            for row in calendar_rows(day, day, strict=strict)
+            if is_positive_id(row.get("workout_schedule_id"))
+            and row.get("workout_id") == workout_id
+            and row.get("date") == day.isoformat()
+        ]
+
+    if schedule_id is None:
+        fresh = [match for match in matches(strict=True) if match not in excluded]
+        return fresh[0] if len(fresh) == 1 else None
+    found = schedule_id in matches(strict=False) or schedule_id in matches(strict=True)
+    return schedule_id if found else None
 
 
-# A write failing with these may still have been applied remotely
-# (a rate limit is rejected unprocessed).
+# A rate limit is rejected unprocessed.
 _MAY_HAVE_LANDED_CODES = (TRANSIENT_ERROR_CODES - {"RATE_LIMITED"}) | {"INTERNAL_ERROR"}
 
 

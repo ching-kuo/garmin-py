@@ -4,15 +4,21 @@ from __future__ import annotations
 import math
 from typing import Any, TypeGuard
 
+# Ids per Garmin's /workout-service/workout/types catalog (live 2026-12-25),
+# which garminconnect's SportType matches. walking, hiking and
+# fitness_equipment are not workout sports there (garminconnect: "Garmin
+# cannot store" walking or hiking workouts); their ids here are unverified,
+# and 4, 7 and 6 belong to swimming, yoga and cardio_training. A live create
+# stored swimming as sent; Garmin rejected a multi_sport create (400).
 SPORT_TYPES: dict[str, int] = {
     "running": 1,
     "cycling": 2,
-    "swimming": 3,
+    "swimming": 4,
     "walking": 4,
-    "multi_sport": 5,
+    "multi_sport": 10,
     "fitness_equipment": 6,
     "hiking": 7,
-    "other": 8,
+    "other": 3,
 }
 
 STEP_TYPES: dict[str, int] = {
@@ -134,7 +140,6 @@ def unknown_key_errors(value: dict, allowed: frozenset[str], path: str) -> list[
 
 
 def _validate_target(target: object, index: int, prefix: str) -> list[str]:
-    """Validate target-specific required fields for a step."""
     errors: list[str] = []
 
     if not isinstance(target, dict):
@@ -203,7 +208,6 @@ def _validate_step(
     prefix: str,
     repeat_depth: int = 0,
 ) -> list[str]:
-    """Validate a single step dict. Returns list of error strings."""
     errors: list[str] = []
 
     if not isinstance(step, dict):

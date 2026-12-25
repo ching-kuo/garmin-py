@@ -8,10 +8,6 @@ import pytest
 from garmin_cli.workout_builder import build_garmin_payload, merge_workout_payload
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 def _running_workout(steps: list | None = None) -> dict:
     return {
         "name": "Morning Run",
@@ -44,10 +40,6 @@ def _existing_workout(workout_id: int = 12345, owner_id: int = 9999) -> dict:
         ],
     }
 
-
-# ---------------------------------------------------------------------------
-# TestBuildGarminPayload
-# ---------------------------------------------------------------------------
 
 class TestBuildGarminPayload:
 
@@ -400,10 +392,6 @@ class TestBuildGarminPayload:
         assert "sportTypeKey" in sport
 
 
-# ---------------------------------------------------------------------------
-# TestMergeWorkoutPayload
-# ---------------------------------------------------------------------------
-
 class TestMergeWorkoutPayload:
 
     def test_preserves_workout_id(self) -> None:
@@ -433,7 +421,7 @@ class TestMergeWorkoutPayload:
 
     def test_preserves_multi_segment_sport_types_on_sport_only_update(self) -> None:
         existing = _existing_workout()
-        existing["sportType"] = {"sportTypeId": 5, "sportTypeKey": "multi_sport"}
+        existing["sportType"] = {"sportTypeId": 10, "sportTypeKey": "multi_sport"}
         existing["workoutSegments"] = [
             {
                 "segmentOrder": 1,
@@ -554,7 +542,7 @@ class TestMergeWorkoutPayload:
         from garmin_cli.exceptions import GarminCliError
 
         existing = _existing_workout()
-        existing["sportType"] = {"sportTypeId": 5, "sportTypeKey": "multi_sport"}
+        existing["sportType"] = {"sportTypeId": 10, "sportTypeKey": "multi_sport"}
         existing["workoutSegments"] = [
             {"segmentOrder": 1, "sportType": {"sportTypeId": 1, "sportTypeKey": "running"}, "workoutSteps": []},
             {"segmentOrder": 2, "sportType": {"sportTypeId": 2, "sportTypeKey": "cycling"}, "workoutSteps": []},
@@ -614,5 +602,4 @@ class TestMergeWorkoutPayload:
         existing = _existing_workout()
         result, _ = merge_workout_payload(existing, {"name": "Only Name Changed"})
         assert result["workoutName"] == "Only Name Changed"
-        # Sport preserved from existing
         assert result["sportType"]["sportTypeKey"] == "running"

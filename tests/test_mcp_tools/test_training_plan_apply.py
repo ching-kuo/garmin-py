@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import pytest
@@ -221,6 +222,8 @@ def test_apply_swap_failure_restores_early_removed_sources(mocker: Any) -> None:
     # New schedules are removed before sources are restored.
     states = [(op["action"], op["state"]) for op in result["operations"]]
     assert states.index(("unschedule", "compensated")) < states.index(("restore_source", "compensated"))
+    # The first entry's write was verified, then undone: it must not still read as scheduled.
+    assert ("schedule", "compensated") in states and ("schedule", "verified") not in states
 
 
 def test_apply_restore_is_verified_by_its_own_schedule_id(mocker: Any) -> None:
@@ -390,11 +393,12 @@ def test_apply_source_recheck_failure_deletes_nothing(mocker: Any) -> None:
 
 @pytest.mark.parametrize(
     ("effect", "failing", "outcome"),
-    [("ok", {3}, "compensated"), ("noid", {3}, "unknown"), ("ghost_noid", set(), "unknown")],
+    [("ok", {3, 4}, "compensated"), ("noid", {3}, "unknown"), ("ghost_noid", set(), "unknown")],
 )
 def test_apply_reports_a_write_it_could_not_verify(mocker: Any, effect: str, failing: set[int], outcome: str) -> None:
-    # Lookups: plan snapshot, destination, verification. The caller needs the
-    # write's date and workout to reconcile, above all when nothing can undo it.
+    # Lookups: plan snapshot, destination, verification (with an id: a look for
+    # it, then the complete read). The caller needs the write's date and
+    # workout to reconcile, above all when nothing can undo it.
     fake = _SupplementalCalendar([], failing=failing)
     fake.schedule_effects = [effect]
     fake.install(mocker)
@@ -409,9 +413,36 @@ def test_apply_reports_a_write_it_could_not_verify(mocker: Any, effect: str, fai
         "action": "schedule",
         "date": "2026-07-10",
         "workout_id": 10,
-        "state": "unknown",
+        # A write whose id was returned is removed again; it must not read as still in doubt.
+        "state": "compensated" if effect == "ok" else "unknown",
     }
     assert isinstance(schedule_id, int) is (effect == "ok")
+
+
+def test_landed_schedule_accepts_a_partial_read_that_shows_the_returned_id(mocker: Any) -> None:
+    # Finding a returned id is proof on any read; "exactly one new row" needs every row.
+    from garmin_cli.services.schedule_writes import landed_schedule
+
+    row = {"date": "2026-07-10", "workoutId": 10, "workoutScheduleId": 99}
+    down = GarminCliError("lookup down", "NETWORK_ERROR")
+
+    def reader(lenient_rows: list[dict[str, Any]]) -> Any:
+        def read(start: Any, end: Any, strict: bool = False) -> list[dict[str, Any]]:
+            if strict:
+                raise down
+            return lenient_rows
+
+        return mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", side_effect=read)
+
+    reader([row])
+    assert landed_schedule(date(2026, 7, 10), 99, 10, set()) == 99
+    # Without an id nothing can stand in for the complete read.
+    with pytest.raises(GarminCliError, match="lookup down"):
+        landed_schedule(date(2026, 7, 10), None, 10, set())
+    # Rows that do not show the id prove nothing: the read's own failure is the answer.
+    reader([])
+    with pytest.raises(GarminCliError, match="lookup down"):
+        landed_schedule(date(2026, 7, 10), 99, 10, set())
 
 
 def test_restore_reserves_an_id_it_could_not_verify(mocker: Any) -> None:
@@ -421,9 +452,11 @@ def test_restore_reserves_an_id_it_could_not_verify(mocker: Any) -> None:
     from garmin_cli.services.plan_apply import _restore_sources
 
     row_101 = {"date": "2026-07-07", "workoutId": 10, "workoutScheduleId": 101}
+    # Reads: snapshot, a look for id 101 that misses it, the complete read that
+    # fails; then the second restore's snapshot and its verification, which now shows 101.
     mocker.patch(
         "garmin_cli.services.schedule_writes.get_calendar_range",
-        side_effect=[[], GarminCliError("down", "SERVER_ERROR"), [], [row_101]],
+        side_effect=[[], [], GarminCliError("down", "SERVER_ERROR"), [], [row_101]],
     )
     mocker.patch("garmin_cli.services.plan_apply.schedule_workout", side_effect=[{"workoutScheduleId": 101}, {}])
     operations: list[dict[str, Any]] = []
@@ -433,7 +466,10 @@ def test_restore_reserves_an_id_it_could_not_verify(mocker: Any) -> None:
     ]
 
     assert _restore_sources(sources, set(), operations) is False
-    assert [(op["state"], op.get("restored_schedule_id")) for op in operations] == [("unknown", 101), ("unknown", None)]
+    assert [(op["state"], op.get("restored_schedule_id"), op.get("error_code")) for op in operations] == [
+        ("unknown", 101, "SERVER_ERROR"),
+        ("unknown", None, None),
+    ]
 
 
 def test_restore_continues_past_an_unparsable_source_date(mocker: Any) -> None:
@@ -542,8 +578,8 @@ def test_apply_restore_with_an_incomplete_snapshot_read(mocker: Any, effect: str
 
 
 def test_apply_unverified_restore_still_names_its_schedule(mocker: Any) -> None:
-    # Lookup 6 is the read that verifies the restore Garmin just accepted.
-    fake = _SupplementalCalendar([("2026-07-07", 10, 1), ("2026-07-07", 10, 9), ("2026-07-08", 20, 3)], failing={6})
+    # Lookups 6 and 7 look for the id of the restore Garmin just accepted, then read completely.
+    fake = _SupplementalCalendar([("2026-07-07", 10, 1), ("2026-07-07", 10, 9), ("2026-07-08", 20, 3)], failing={6, 7})
     fake.unschedule_effects = ["ok", "fail"]
     fake.install(mocker)
 
@@ -568,7 +604,9 @@ def test_reschedule_incomplete_pre_write_read_fails_before_any_write(mocker: Any
 
 @pytest.mark.parametrize(("effect", "outcome"), [("ok", "compensated"), ("noid", "unknown")])
 def test_reschedule_incomplete_verification_read_is_reported(mocker: Any, effect: str, outcome: str) -> None:
-    fake = _SupplementalCalendar([("2026-07-05", 10, 50)], failing={3})
+    # Verification: with a returned id, lookup 3 looks for it and lookup 4 is
+    # the complete read; without one, lookup 3 is the complete read.
+    fake = _SupplementalCalendar([("2026-07-05", 10, 50)], failing={3, 4})
     fake.schedule_effects = [effect]
     fake.install(mocker)
 

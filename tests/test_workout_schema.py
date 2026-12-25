@@ -3,12 +3,8 @@ from __future__ import annotations
 
 import pytest
 
-from garmin_cli.workout_schema import END_CONDITIONS, validate_workout_input
+from garmin_cli.workout_schema import END_CONDITIONS, SPORT_TYPES, validate_workout_input
 
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 def _minimal_workout() -> dict:
     return {
@@ -26,10 +22,6 @@ def _minimal_workout() -> dict:
 def _errors(data: dict, partial: bool = False) -> list:
     return validate_workout_input(data, partial=partial)
 
-
-# ---------------------------------------------------------------------------
-# TestValidateWorkoutInput
-# ---------------------------------------------------------------------------
 
 class TestValidateWorkoutInput:
 
@@ -81,6 +73,14 @@ class TestValidateWorkoutInput:
         data = {**_minimal_workout(), "sport": sport}
         errors = _errors(data)
         assert errors == [], f"Expected no errors for sport={sport!r}, got: {errors}"
+
+    @pytest.mark.parametrize("sport", ["running", "cycling", "swimming", "multi_sport", "other"])
+    def test_sport_ids_match_garmin_catalog(self, sport: str) -> None:
+        # garminconnect's table agrees with the live /workout-service/workout/types
+        # catalog (probed 2026-12-25); walking, hiking and fitness_equipment are not in it.
+        from garminconnect.workout import SportType
+
+        assert SPORT_TYPES[sport] == getattr(SportType, sport.upper())
 
     def test_missing_steps_returns_error(self) -> None:
         data = _minimal_workout()
