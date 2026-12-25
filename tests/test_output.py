@@ -21,10 +21,6 @@ from garmin_cli.output import (
 )
 
 
-# ---------------------------------------------------------------------------
-# make_envelope
-# ---------------------------------------------------------------------------
-
 class TestMakeEnvelope:
 
     def test_command_is_set(self) -> None:
@@ -53,7 +49,6 @@ class TestMakeEnvelope:
 
     def test_date_range_none_by_default(self) -> None:
         env = make_envelope("sleep", [])
-        # date_range key may be absent or None
         assert env.get("date_range") is None or "date_range" not in env
 
     def test_envelope_contains_required_keys(self) -> None:
@@ -65,12 +60,8 @@ class TestMakeEnvelope:
         original = [{"a": 1}]
         env = make_envelope("test", original)
         env["data"].append({"a": 2})  # type: ignore[union-attr]
-        assert len(original) == 1  # original not mutated if deep copy used
+        assert len(original) == 1
 
-
-# ---------------------------------------------------------------------------
-# make_error_envelope
-# ---------------------------------------------------------------------------
 
 class TestMakeErrorEnvelope:
 
@@ -92,7 +83,6 @@ class TestMakeErrorEnvelope:
 
     def test_no_data_key(self) -> None:
         env = make_error_envelope("sleep", "err", "ERR")
-        # data should either be absent or None — never a list
         assert env.get("data") is None or "data" not in env
 
     def test_no_count_key(self) -> None:
@@ -104,10 +94,6 @@ class TestMakeErrorEnvelope:
         for key in ("ok", "command", "error", "error_code"):
             assert key in env
 
-
-# ---------------------------------------------------------------------------
-# echo_json
-# ---------------------------------------------------------------------------
 
 class TestEchoJson:
 
@@ -140,10 +126,6 @@ class TestEchoJson:
         assert parsed["data"][0]["field"] is None
 
 
-# ---------------------------------------------------------------------------
-# echo_table
-# ---------------------------------------------------------------------------
-
 class TestEchoTable:
 
     def test_outputs_header_columns(self, capsys: Any) -> None:
@@ -175,11 +157,6 @@ class TestEchoTable:
         assert "Run A" in out
         assert "Run B" in out
 
-
-
-# ---------------------------------------------------------------------------
-# echo_csv
-# ---------------------------------------------------------------------------
 
 class TestEchoCsv:
 
@@ -251,10 +228,6 @@ class TestEchoCsv:
         assert "\u00dc" in out
 
 
-# ---------------------------------------------------------------------------
-# _sanitize_csv_cell — CSV formula injection protection (regression tests)
-# ---------------------------------------------------------------------------
-
 class TestSanitizeCsvCell:
     """Regression tests for CSV formula-injection fix.
 
@@ -318,11 +291,6 @@ class TestFormatCell:
 
     def test_tab_and_newline_kept(self) -> None:
         assert _format_cell("a\tb\nc") == "a\tb\nc"
-
-
-# ---------------------------------------------------------------------------
-# render_capability_footnote (U11)
-# ---------------------------------------------------------------------------
 
 
 class TestRenderCapabilityFootnote:

@@ -13,10 +13,6 @@ from garmin_cli.input_reader import read_workout_input
 from garmin_cli.exceptions import GarminCliError
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 _VALID_WORKOUT: dict = {
     "name": "Morning Run",
     "sport": "running",
@@ -42,10 +38,6 @@ def _patch_stdin(mocker: Any, payload: bytes, encoding: str = "utf-8") -> None:
     """Replace sys.stdin with a real text stream over *payload* (``encoding`` mimics the locale)."""
     mocker.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(payload), encoding=encoding))
 
-
-# ---------------------------------------------------------------------------
-# TestReadWorkoutInput
-# ---------------------------------------------------------------------------
 
 class TestReadWorkoutInput:
 

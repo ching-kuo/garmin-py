@@ -31,15 +31,10 @@ from garmin_cli.serializers import (
 from tests.helpers import make_http_error as _http_error
 
 
-# ---------------------------------------------------------------------------
-# get_training_status — endpoint path
-# ---------------------------------------------------------------------------
-
 class TestGetTrainingStatus:
 
     def test_uses_aggregated_metrics_service_endpoint(self, mocker: Any) -> None:
-        # The old /training-info-service/.../training-status/{date} path 404s
-        # live (2026-07-07); the aggregated path is the working replacement.
+        # /training-info-service/.../training-status/{date} 404s live (2026-07-07).
         mock_garth = MagicMock()
         mock_garth.connectapi.return_value = {}
         mocker.patch("garmin_cli.endpoints.health.garth", mock_garth)
@@ -48,10 +43,6 @@ class TestGetTrainingStatus:
         call_str = str(mock_garth.connectapi.call_args)
         assert "/metrics-service/metrics/trainingstatus/aggregated/2026-07-07" in call_str
 
-
-# ---------------------------------------------------------------------------
-# get_hrv — endpoint routing logic
-# ---------------------------------------------------------------------------
 
 class TestGetHrv:
 
@@ -64,10 +55,6 @@ class TestGetHrv:
         call_str = str(mock_garth.connectapi.call_args)
         assert "/hrv-service/hrv/daily/2026-03-01/2026-03-07" in call_str
 
-
-# ---------------------------------------------------------------------------
-# Rate limiting / error handling (strengthened assertions)
-# ---------------------------------------------------------------------------
 
 class TestHealthEndpointErrorHandling:
 
@@ -108,7 +95,6 @@ class TestHealthEndpointErrorHandling:
         assert exc_info.value.error_code == "SERVER_ERROR"
 
     def test_http_429_retries_before_failing(self, mocker: Any) -> None:
-        """Implementation must retry 3 times before giving up on 429."""
         mock_garth = MagicMock()
         mock_garth.connectapi.side_effect = [_http_error(429)] * 4
         mocker.patch("garmin_cli.endpoints.health.garth", mock_garth)
@@ -117,11 +103,9 @@ class TestHealthEndpointErrorHandling:
         with pytest.raises(GarminCliError):
             get_sleep(date(2026, 3, 11), date(2026, 3, 11))
 
-        # Should have called sleep for exponential backoff
         assert mock_sleep.call_count >= 1
 
     def test_http_429_succeeds_on_retry(self, mocker: Any) -> None:
-        """Implementation retries and succeeds on 2nd attempt."""
         mock_garth = MagicMock()
         mock_garth.connectapi.side_effect = [
             _http_error(429),
@@ -320,10 +304,6 @@ class TestWeight:
 
         assert get_weight(date(2026, 3, 10), date(2026, 3, 12)) == {"dateWeightList": []}
 
-
-# ---------------------------------------------------------------------------
-# resting HR and training readiness — one range request instead of per day
-# ---------------------------------------------------------------------------
 
 class TestRestingHrRange:
     @staticmethod

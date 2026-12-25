@@ -82,8 +82,7 @@ def get_hrv(start: date, end: date) -> Any:
 def get_weight(start: date, end: date) -> dict[str, list[Any]]:
     """Each day's latest weigh-in, newest first, as ``{"dateWeightList": [...]}``.
 
-    ``weight/range`` (which the Personal API key also serves) returned exactly
-    the former ``weight/dateRange`` rows live on 2026-12-13.
+    The Personal API key also serves ``weight/range``.
     """
     result = _request(
         f"/weight-service/weight/range/{start.isoformat()}/{end.isoformat()}",
@@ -102,8 +101,7 @@ def get_weight(start: date, end: date) -> dict[str, list[Any]]:
 def get_daily_summary_range(start: date, end: date) -> list[Any]:
     """Fetch daily summaries for a range in one call (v2 ``dailysummaries``).
 
-    Replaces a per-day fan-out over ``usersummary/daily``; verified live on
-    2026-11-09 to return all 90 days of a 90-day span in a single response.
+    One response held all 90 days of a 90-day span (verified live 2026-11-09).
     Items use the nested v2 shape (``movement``/``calories``/...).
     """
     if start > end:
@@ -143,9 +141,8 @@ def get_intensity_minutes_range(start: date, end: date) -> list[Any]:
 def get_body_battery_range(start: date, end: date) -> list[Any]:
     """Fetch body battery for a date range, one item per day, in 31-date windows.
 
-    Garmin removed the per-day ``/wellness/bodyBattery/{date}`` endpoint
-    (404 as of 2026-07); ``reports/daily`` is the path garminconnect 0.3.5
-    itself uses.
+    ``reports/daily`` is the path garminconnect itself uses; the per-day
+    ``/wellness/bodyBattery/{date}`` path answers 404 (as of 2026-07).
     """
     return _wellness_range("/wellness-service/wellness/bodyBattery/reports/daily", start, end)
 
@@ -182,11 +179,10 @@ def get_resting_hr_range(start: date, end: date) -> list[dict[str, Any]]:
     """Resting HR for ``[start, end]``, one row per date ascending.
 
     One daily-summaries request (``heartRate.restingValue``; it matched the
-    former resting-HR series live over 30 days on 2026-12-13), plus one
+    earlier resting-HR series live over 30 days, 2026-12-13), plus one
     dailyHeartRate request when it has no value for ``end``: it was not
     confirmed live that the summary carries today's value during the day.
-    Missing days are filled and whole values made ints so rows match the
-    former per-day dailyHeartRate rows.
+    Missing days are filled with None and whole values made ints.
     """
     if start > end:
         return []
@@ -257,10 +253,9 @@ def get_training_readiness_range(start: date, end: date) -> list[dict[str, Any]]
 
 
 def get_training_status(day: date) -> Any:
-    # The old /training-info-service/.../training-status/{date} path 404s
-    # (verified live 2026-07-07); the aggregated metrics-service path is what
-    # garminconnect 0.3.5 itself uses and carries status + acute/chronic load
-    # + load balance + ACWR in one payload.
+    # The aggregated path carries status + acute/chronic load + load balance +
+    # ACWR in one payload; /training-info-service/.../training-status/{date}
+    # 404s (verified live 2026-07-07).
     return _request(
         f"/metrics-service/metrics/trainingstatus/aggregated/{day.isoformat()}"
     )

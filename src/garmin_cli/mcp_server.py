@@ -2,7 +2,6 @@
 
 The tool surface is split across per-domain registrars in
 :mod:`garmin_cli.mcp_tools`; this module only composes them.
-``create_mcp_server`` remains the public entry point (``mcp_cli.py`` imports it).
 """
 from __future__ import annotations
 
@@ -167,16 +166,9 @@ def create_mcp_server(
 ) -> MCPServer:
     """Create an MCPServer with Garmin Connect tools.
 
-    Args:
-        config: CLI configuration (session home, credentials, etc.)
-            captured by closure so every tool call has access.
-        token_verifier: Optional bearer-token verifier; when supplied along
-            with ``auth`` the MCP SDK gates all tools on the HTTP
-            transports. Stdio and unauthenticated loopback callers leave
-            both as ``None``.
-        auth: Optional auth settings; required by the SDK when
-            ``token_verifier`` is set.
-        read_only: Leave out every tool in ``WRITE_TOOLS``.
+    Pass ``token_verifier`` and ``auth`` together to gate the HTTP transports;
+    stdio and unauthenticated loopback callers leave both as ``None``.
+    ``read_only`` leaves out every tool in ``WRITE_TOOLS``.
     """
     configure_audit_logging()  # before the SDK configures the root logger
     mcp_kwargs: dict[str, Any] = {

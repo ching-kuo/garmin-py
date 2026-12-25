@@ -33,12 +33,7 @@ _NOT_FOUND_ERRORS: dict[int, tuple[str, str]] = {404: ("Not found.", "NOT_FOUND"
 
 
 def _resolve_daily_call_delay() -> float:
-    """Return the inter-submission delay (seconds) used by ``_fan_out``.
-
-    Reads ``GARMIN_CLI_DAILY_CALL_DELAY`` from the environment as a
-    non-negative float.  Any parse error or negative value causes the whole
-    env var to be ignored and the default (0.5 s) is used instead.
-    """
+    """Return the inter-submission delay (seconds) used by ``_fan_out``."""
     return _env_float("GARMIN_CLI_DAILY_CALL_DELAY", _DEFAULT_DAILY_CALL_DELAY)
 
 
@@ -60,8 +55,6 @@ def _resolve_fetch_concurrency() -> int:
 def _bounded_thread_pool(task_count: int) -> ThreadPoolExecutor:
     """ThreadPoolExecutor sized to ``min(task_count, _resolve_fetch_concurrency())``.
 
-    Shared by the fan-out call sites (multisport children, report sections,
-    reconciliation details) so the worker-cap arithmetic lives in one place;
     ``_fan_out`` sizes its own pool because it also needs the worker count.
     """
     return ThreadPoolExecutor(max_workers=min(task_count, _resolve_fetch_concurrency()))
@@ -69,11 +62,7 @@ def _bounded_thread_pool(task_count: int) -> ThreadPoolExecutor:
 
 @contextmanager
 def _cancel_futures_on_error(futures: list[Future[Any]]) -> Iterator[None]:
-    """Cancel all *futures* if the wrapped block raises, then propagate.
-
-    Used by fan-out call sites so an error partway through draws down
-    outstanding work instead of leaving orphaned tasks on the pool.
-    """
+    """Cancel all *futures* if the wrapped block raises, then propagate."""
     try:
         yield
     except BaseException:
@@ -195,12 +184,7 @@ def _make_request(
 
 
 def _make_typed_request(typed_method: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-    """Execute a typed backend-adapter method with retry on 429/5xx.
-
-    Used for python-garminconnect typed methods (get_activity_typed_splits,
-    get_activity_details, get_activity_hr_in_timezones) that take the
-    activity id directly rather than a URL string.
-    """
+    """Execute a typed backend-adapter method with retry on 429/5xx."""
     return _retry_loop(
         lambda: typed_method(*args, **kwargs),
         immediate_errors=_NOT_FOUND_ERRORS,
@@ -215,13 +199,7 @@ _WRITE_ERRORS: dict[int, tuple[str, str]] = {
 
 
 def _make_typed_write(typed_method: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-    """Execute an idempotent typed write (PUT/DELETE) with retry on 429/5xx/network.
-
-    Same as :func:`_make_typed_request` but with the write-verb immediate-fail
-    map (400/409 -> INVALID_INPUT), so a
-    Garmin payload rejection or conflict surfaces as a classified
-    ``GarminCliError`` instead of escaping the retry loop raw.
-    """
+    """Execute an idempotent typed write (PUT/DELETE) with retry on 429/5xx/network."""
     return _retry_loop(lambda: typed_method(*args, **kwargs), immediate_errors=_WRITE_ERRORS)
 
 

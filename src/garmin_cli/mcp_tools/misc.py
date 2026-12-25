@@ -1,4 +1,4 @@
-"""Miscellaneous MCP tools: device list, login status, and report_snapshot.
+"""Miscellaneous MCP tools.
 
 ``report_snapshot`` fans out reads across several domains, so this module binds
 its own references to the health / activity / workout / metrics endpoints it
@@ -103,7 +103,7 @@ def _report_specs(kind: str, anchor: date) -> tuple[date, list[ReportSection]]:
 
 
 def register_misc_tools(mcp: MCPServer, config: CliConfig, *, read_only: bool = False) -> None:
-    """Register device, login-status, and report_snapshot tools on ``mcp``.
+    """Register the miscellaneous tools on ``mcp``.
 
     ``read_only`` is the server's mode, reported by ``server_doctor``.
     """

@@ -17,9 +17,7 @@ from garmin_cli.endpoints.health import WELLNESS_RANGE_MAX_DATES
 _MIN_BASELINE_SAMPLES = 7
 
 
-# Calendar requests per snapshot: the seven-date window spans up to two
-# weekly calendar pages, plus the workoutScheduleByPeriod lookup that catches
-# adaptive-plan sessions.
+# Seven-date window: up to two weekly pages plus the workoutScheduleByPeriod lookup.
 CALENDAR_REQUESTS = 3
 
 

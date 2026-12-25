@@ -31,7 +31,6 @@ def _schedule_args() -> list[str]:
 
 
 def test_workout_create_schedule_delete(run_cli: Any, tmp_path: Any) -> None:
-    """Full CRUD flow: create -> verify -> schedule -> delete."""
     unique_name = f"__test_garmin_cli_{uuid.uuid4().hex[:8]}"
     workout_data = {**MINIMAL_WORKOUT, "name": unique_name}
 
@@ -41,7 +40,6 @@ def test_workout_create_schedule_delete(run_cli: Any, tmp_path: Any) -> None:
     created_id = None
     schedule_id = None
     try:
-        # Create
         result, parsed = run_cli(["workout", "create", str(workout_file)])
         assert_exit_ok(result)
         assert_envelope_ok(parsed)
@@ -63,7 +61,6 @@ def test_workout_create_schedule_delete(run_cli: Any, tmp_path: Any) -> None:
 
 
 def test_workout_create_update_delete(run_cli: Any, tmp_path: Any) -> None:
-    """CRUD flow: create -> update name -> delete."""
     unique_name = f"__test_garmin_cli_{uuid.uuid4().hex[:8]}"
     workout_data = {**MINIMAL_WORKOUT, "name": unique_name}
 
@@ -72,14 +69,12 @@ def test_workout_create_update_delete(run_cli: Any, tmp_path: Any) -> None:
 
     created_id = None
     try:
-        # Create
         result, parsed = run_cli(["workout", "create", str(workout_file)])
         assert_exit_ok(result)
         assert_envelope_ok(parsed)
         created_id = parsed["data"][0].get("id") or parsed["data"][0].get("workoutId")
         assert created_id is not None
 
-        # Update name
         updated_name = f"__test_garmin_cli_updated_{uuid.uuid4().hex[:8]}"
         update_data = {"name": updated_name}
         update_file = tmp_path / "update.json"
@@ -97,7 +92,6 @@ def test_workout_create_update_delete(run_cli: Any, tmp_path: Any) -> None:
 
 
 def test_workout_create_returns_workout_id(run_cli: Any, tmp_path: Any) -> None:
-    """Verify create returns a valid numeric workout ID."""
     unique_name = f"__test_garmin_cli_{uuid.uuid4().hex[:8]}"
     workout_data = {**MINIMAL_WORKOUT, "name": unique_name}
 
@@ -134,7 +128,6 @@ def test_workout_delete_nonexistent_returns_error(run_cli: Any) -> None:
 
 
 def test_workout_schedule_returns_schedule_id(run_cli: Any, tmp_path: Any) -> None:
-    """Verify schedule returns a workout_schedule_id."""
     unique_name = f"__test_garmin_cli_{uuid.uuid4().hex[:8]}"
     workout_data = {**MINIMAL_WORKOUT, "name": unique_name}
 

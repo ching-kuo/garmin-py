@@ -11,10 +11,6 @@ from click.testing import CliRunner
 from garmin_cli.cli import cli
 
 
-# ---------------------------------------------------------------------------
-# activity list command
-# ---------------------------------------------------------------------------
-
 class TestActivityListCommand:
 
     def test_list_exit_code_0(self, mocker: Any) -> None:
@@ -45,7 +41,6 @@ class TestActivityListCommand:
         runner.invoke(cli, ["activity", "list", "--limit", "5"])
         call_kwargs = mock_list.call_args
         assert call_kwargs is not None
-        # limit=5 should be passed
         args_str = str(call_kwargs)
         assert "5" in args_str
 
@@ -263,10 +258,6 @@ class TestActivityListCommand:
         assert result.exit_code != 0
 
 
-# ---------------------------------------------------------------------------
-# activity get command
-# ---------------------------------------------------------------------------
-
 class TestActivityGetCommand:
 
     def test_get_exit_code_0(self, mocker: Any) -> None:
@@ -325,8 +316,6 @@ class TestActivityGetCommand:
         parsed = json.loads(result.output)
         assert parsed["ok"] is False
         assert parsed["error_code"] == "NOT_FOUND"
-
-    # -- detail flag tests --
 
     def test_get_detail_table_extended_columns(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
@@ -598,11 +587,6 @@ class TestActivityGetCommand:
         assert result.exit_code == 0
 
 
-# ---------------------------------------------------------------------------
-# Sport-aware CLI behavior (U5)
-# ---------------------------------------------------------------------------
-
-
 class TestSportAwareActivityGet:
     """Verify CLI uses sport-aware columns for table and union for CSV."""
 
@@ -619,10 +603,8 @@ class TestSportAwareActivityGet:
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["activity", "get", "1", "--detail"])
         assert result.exit_code == 0
-        # Cycling power headers should not appear in a running activity table
         assert "norm_power_w" not in result.output
         assert "intensity_factor" not in result.output
-        # Running dynamics column header should appear
         assert "avg_ground_contact_time" in result.output
 
     def test_cycling_table_omits_running_dynamics_columns(self, mocker: Any) -> None:
@@ -637,10 +619,8 @@ class TestSportAwareActivityGet:
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["activity", "get", "2", "--detail"])
         assert result.exit_code == 0
-        # Cycling power headers appear
         assert "avg_power_w" in result.output
         assert "norm_power_w" in result.output
-        # Running dynamics columns should not appear in cycling table
         assert "avg_ground_contact_time" not in result.output
         assert "avg_stride_length" not in result.output
 
@@ -676,7 +656,6 @@ class TestSportAwareActivityGet:
         result = runner.invoke(cli, ["--format", "csv", "activity", "get", "4", "--detail"])
         assert result.exit_code == 0
         first_line = result.output.splitlines()[0]
-        # Header must contain every union column, in stable order
         for col in COLUMNS_ACTIVITY_DETAIL:
             assert col in first_line
 
@@ -700,7 +679,6 @@ class TestSportAwareActivityGet:
         result = runner.invoke(cli, ["--format", "csv", "activity", "get", "5", "--detail"])
         assert result.exit_code == 0
         header_columns = result.output.splitlines()[0].split(",")
-        # legacy keys must occupy the first 20 positions in their legacy order
         assert tuple(header_columns[: len(legacy_prefix)]) == legacy_prefix
 
     def test_json_returns_union_keys_with_nulls_for_other_sports(self, mocker: Any) -> None:
@@ -718,17 +696,10 @@ class TestSportAwareActivityGet:
         assert result.exit_code == 0
         parsed = json.loads(result.output)
         row = parsed["data"][0]
-        # populated running keys
         assert row["avg_cadence_spm"] == pytest.approx(175.0)
         assert row["avg_ground_contact_time"] == 230
-        # cycling/swim keys present but null
         assert row["norm_power_w"] is None
         assert row["swolf"] is None
-
-
-# ---------------------------------------------------------------------------
-# Capability manifest in CLI output (U11)
-# ---------------------------------------------------------------------------
 
 
 class TestCapabilityManifestInCli:
@@ -829,16 +800,10 @@ class TestCapabilityManifestInCli:
         assert result.exit_code == 0
         parsed = json.loads(result.output)
         assert "unavailable" in parsed
-        # entries from all three legs; leg_index distinguishes them
         leg_indices = {e.get("leg_index") for e in parsed["unavailable"]}
         assert 0 in leg_indices
         assert 1 in leg_indices
         assert 2 in leg_indices
-
-
-# ---------------------------------------------------------------------------
-# activity laps command (U8)
-# ---------------------------------------------------------------------------
 
 
 class TestActivityLapsCommand:
@@ -936,7 +901,6 @@ class TestActivityLapsCommand:
         assert parsed["data"][0]["avg_power_w"] == 200
 
     def test_multisport_parent_laps_fan_out_with_leg_index(self, mocker: Any) -> None:
-        """Multisport activity laps fetches each child and stamps leg_index."""
         mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
@@ -1025,11 +989,6 @@ class TestActivityLapsCommand:
         assert "laps" not in parsed
 
 
-# ---------------------------------------------------------------------------
-# activity zones command (U10)
-# ---------------------------------------------------------------------------
-
-
 class TestActivityZonesCommand:
 
     def test_zones_returns_envelope(self, mocker: Any) -> None:
@@ -1061,7 +1020,6 @@ class TestActivityZonesCommand:
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["activity", "zones", "1"])
         assert result.exit_code == 0
-        # five zones rendered
         assert "zone" in result.output.lower() or "minutes_in_zone" in result.output
 
     def test_zones_empty_data_renders_no_data(self, mocker: Any) -> None:
@@ -1080,10 +1038,6 @@ class TestActivityZonesCommand:
         result = runner.invoke(cli, ["activity", "zones", "abc"])
         assert result.exit_code == 1
 
-
-# ---------------------------------------------------------------------------
-# activity weather command
-# ---------------------------------------------------------------------------
 
 class TestActivityWeatherCommand:
 
@@ -1122,10 +1076,6 @@ class TestActivityWeatherCommand:
         result = runner.invoke(cli, ["activity", "weather", "99999999"])
         assert result.exit_code == 1
 
-
-# ---------------------------------------------------------------------------
-# activity download / upload / delete commands
-# ---------------------------------------------------------------------------
 
 class TestActivityDownloadCommand:
 

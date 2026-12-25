@@ -1,4 +1,4 @@
-"""Health MCP tool tests (moved from test_mcp_server.py; assertions unchanged)."""
+"""Health MCP tool tests."""
 from __future__ import annotations
 
 from datetime import date
@@ -20,8 +20,6 @@ from tests.test_mcp_tools.support import _call, _config  # noqa: E402
 
 
 class TestHealthEndpoints:
-    """Verify new health endpoint helpers call Garmin APIs correctly."""
-
     def test_get_daily_summary_range_is_one_v2_call(self, mocker: Any) -> None:
         mock_request = mocker.patch(
             "garmin_cli.endpoints.health._request",
@@ -148,8 +146,6 @@ class TestHealthEndpoints:
 
 
 class TestHealthTools:
-    """Verify health tools call endpoints and return envelope."""
-
     def test_health_daily_summary(self, mocker: Any) -> None:
 
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")

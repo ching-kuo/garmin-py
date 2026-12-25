@@ -21,7 +21,6 @@ from garmin_cli.endpoints._base import (
 )
 from garmin_cli.exceptions import GarminCliError
 
-# Canonical format strings → ActivityDownloadFormat enum members
 _DOWNLOAD_FORMAT_MAP: dict[str, Any] = {
     "original": Garmin.ActivityDownloadFormat.ORIGINAL,
     "tcx": Garmin.ActivityDownloadFormat.TCX,
@@ -30,7 +29,6 @@ _DOWNLOAD_FORMAT_MAP: dict[str, Any] = {
     "csv": Garmin.ActivityDownloadFormat.CSV,
 }
 
-# File extension for each download format (used for default output filename)
 _DOWNLOAD_EXTENSIONS: dict[str, str] = {
     "original": ".zip",
     "tcx": ".tcx",
@@ -55,9 +53,7 @@ def list_activities(
     start_date: date | None = None,
     end_date: date | None = None,
 ) -> list:
-    # External callers (CLI ``validate_limit`` / MCP ``_validate_limit``)
-    # enforce the positive-limit contract; internal callers (report_snapshot
-    # in mcp_tools/misc.py) pass hardcoded positive literals. No re-check here.
+    # Callers must pass a positive limit; it is not re-checked here.
     params: dict[str, Any] = {"start": start, "limit": limit}
     if activity_type is not None:
         params["activityType"] = activity_type
@@ -89,23 +85,17 @@ def get_activity_splits(activity_id: Any) -> dict:
 
 
 def get_activity_typed_splits(activity_id: Any) -> dict:
-    """Wrap the backend's typed get_activity_typed_splits helper.
-
-    Calls the python-garminconnect typed method rather than a raw URL string,
-    eliminating URL-casing risk. Used for per-pool-length swim data.
-    """
+    """Return an activity's typed splits (per-pool-length swim data)."""
     validated = _validate_numeric_id(activity_id, "activity_id")
     result = _make_typed_request(garth.get_activity_typed_splits, validated)
     return result if result is not None else {}
 
 
 def get_activity_hr_in_timezones(activity_id: Any) -> list:
-    """Wrap the backend's typed get_activity_hr_in_timezones helper.
+    """Return an activity's HR time-in-zone rows as a flat list.
 
-    Returns the per-zone time-in-zone breakdown for an activity. Calls the
-    python-garminconnect typed method rather than a raw URL string. Some
-    upstream releases wrap the array under a ``timeInZones`` (or related)
-    key — unwrap defensively so downstream serializers see a flat list.
+    Some upstream releases wrap the array under a ``timeInZones`` (or related)
+    key, so it is unwrapped defensively.
     """
     validated = _validate_numeric_id(activity_id, "activity_id")
     result = _make_typed_request(garth.get_activity_hr_in_timezones, validated)
@@ -122,11 +112,7 @@ def get_activity_hr_in_timezones(activity_id: Any) -> list:
 
 
 def get_activity_details(activity_id: Any) -> dict:
-    """Wrap the backend's typed get_activity_details helper.
-
-    Returns the metric-descriptor + sample-stream payload. Used by
-    ``activity_metrics_describe`` to expose the dynamic schema.
-    """
+    """Return an activity's metric-descriptor and sample-stream payload."""
     validated = _validate_numeric_id(activity_id, "activity_id")
     result = _make_typed_request(garth.get_activity_details, validated)
     return result if result is not None else {}
@@ -194,8 +180,6 @@ def is_multisport_parent(activity: dict) -> bool:
             return True
     if activity.get("childIds"):
         return True
-    # Use the shared resolver so a null top-level activityType (sport carried
-    # under activityTypeDTO) still classifies a multisport parent correctly.
     if activity_type_key(activity) in ("multi_sport", "multisport"):
         return True
     return False

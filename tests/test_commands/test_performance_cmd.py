@@ -10,10 +10,6 @@ from click.testing import CliRunner
 from garmin_cli.cli import cli
 
 
-# ---------------------------------------------------------------------------
-# performance personal-records command
-# ---------------------------------------------------------------------------
-
 class TestPerformancePersonalRecordsCommand:
 
     def test_personal_records_json_envelope(self, mocker: Any) -> None:
@@ -147,10 +143,6 @@ def test_thresholds_server_error(mocker: Any, json_mode: bool) -> None:
         assert parsed["error_code"] == "SERVER_ERROR"
 
 
-# ---------------------------------------------------------------------------
-# performance vo2max command
-# ---------------------------------------------------------------------------
-
 class TestPerformanceVo2maxCommand:
 
     def test_vo2max_json_envelope(self, mocker: Any) -> None:
@@ -223,10 +215,6 @@ class TestPerformanceVo2maxCommand:
         ]
 
 
-# ---------------------------------------------------------------------------
-# performance zones command
-# ---------------------------------------------------------------------------
-
 class TestPerformanceZonesCommand:
 
     def test_zones_json_ok(self, mocker: Any, sample_zone_tables_raw: Any) -> None:
@@ -256,10 +244,6 @@ class TestPerformanceZonesCommand:
         assert "cycling" in result.output and "351" in result.output
 
 
-# ---------------------------------------------------------------------------
-# --garmin-home global flag
-# ---------------------------------------------------------------------------
-
 class TestGarminHomeFlag:
 
     def test_garmin_home_flag_passed_to_config(self, mocker: Any) -> None:
@@ -279,7 +263,6 @@ class TestGarminHomeFlag:
             cli,
             ["--garmin-home", "/custom/garmin", "performance", "thresholds"],
         )
-        # Auth should be called; config with custom session home should be passed
         assert mock_auth.called
         call_args = mock_auth.call_args
         config = call_args[0][0]

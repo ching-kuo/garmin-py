@@ -16,7 +16,7 @@ from garmin_cli.services.plan_reconcile import collect_reconciliation, validate_
 
 
 def register_coaching_tools(mcp: MCPServer, config: CliConfig) -> None:
-    """Register coaching orchestration reads without replacing primitives."""
+    """Register the coaching-domain read tools on ``mcp``."""
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     def coach_snapshot(

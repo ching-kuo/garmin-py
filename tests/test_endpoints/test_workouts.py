@@ -1,4 +1,4 @@
-"""Tests for garmin_cli.endpoints.workouts — list_workouts, get_workout, get_calendar_range."""
+"""Tests for read operations in garmin_cli.endpoints.workouts."""
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -17,10 +17,6 @@ from garmin_cli.exceptions import GarminCliError
 from garmin_cli.serializers import serialize_calendar_workout
 from tests.helpers import make_http_error as _http_error
 
-
-# ---------------------------------------------------------------------------
-# list_workouts
-# ---------------------------------------------------------------------------
 
 class TestListWorkouts:
 
@@ -50,10 +46,6 @@ class TestListWorkouts:
             list_workouts(limit=20)
         assert exc_info.value.error_code == "SERVER_ERROR"
 
-
-# ---------------------------------------------------------------------------
-# get_workout
-# ---------------------------------------------------------------------------
 
 class TestGetWorkout:
 
@@ -101,10 +93,6 @@ def test_workout_reads_map_auth_rejections_to_auth_failed(
     assert getattr(mock_garth, method).call_count == 1
 
 
-# ---------------------------------------------------------------------------
-# get_calendar_range
-# ---------------------------------------------------------------------------
-
 class TestGetCalendarRange:
 
     def test_returns_list(self, mocker: Any) -> None:
@@ -121,7 +109,6 @@ class TestGetCalendarRange:
         mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
         mocker.patch("time.sleep")
 
-        # 3-week range should trigger multiple API calls (one per week)
         get_calendar_range(date(2026, 3, 1), date(2026, 3, 21))
         assert mock_garth.connectapi.call_count >= 2
 
@@ -242,7 +229,7 @@ class TestCalendarWeekWalk:
         mock_garth.connectapi.side_effect = lambda path, **kwargs: [] if "ByPeriod" in path else page
         mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
-        # No startDate/endDate in the pages: the walk aligns to Monday and refetches.
+        # Without page bounds the walk steps to end's own page and rereads the same item.
         result = get_calendar_range(date(2026, 11, 18), date(2026, 11, 24))
 
         assert [item["id"] for item in result] == [2]

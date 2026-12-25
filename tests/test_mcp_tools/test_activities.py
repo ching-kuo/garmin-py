@@ -1,4 +1,4 @@
-"""Activity MCP tool tests (moved from test_mcp_server.py; assertions unchanged)."""
+"""Activity MCP tool tests."""
 from __future__ import annotations
 
 import asyncio
@@ -168,7 +168,6 @@ class TestActivityTools:
         assert "max_hr" not in row
 
     def test_activity_get_detail_returns_running_dynamics(self, mocker: Any) -> None:
-        """U5: MCP activity_get(detail=True) on a run returns running-dynamics keys."""
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.activities.get_activity",
@@ -192,7 +191,6 @@ class TestActivityTools:
         assert row["aerobic_training_effect"] == 3.2
 
     def test_activity_get_detail_returns_union_keys_with_nulls(self, mocker: Any) -> None:
-        """U5: MCP activity_get(detail=True) emits the union schema."""
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.activities.get_activity",
@@ -211,7 +209,6 @@ class TestActivityTools:
             assert row[key] is None
 
     def test_activity_get_detail_cycling_returns_power_suite(self, mocker: Any) -> None:
-        """U5: MCP activity_get(detail=True) on a ride returns cycling power keys."""
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.activities.get_activity",
@@ -234,7 +231,6 @@ class TestActivityTools:
         assert row["intensity_factor"] == 0.88
 
     def test_activity_get_detail_lap_swim_returns_swim_metrics(self, mocker: Any) -> None:
-        """U5: MCP activity_get(detail=True) on a swim returns swim aggregates."""
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.activities.get_activity",
@@ -282,7 +278,7 @@ class TestActivityTools:
         assert row["condition"] == "Cloudy"
 
     def test_activity_get_detail_emits_unavailable_manifest(self, mocker: Any) -> None:
-        """U11: detail=True attaches unavailable[] to MCP envelope when non-empty."""
+        """detail=True attaches unavailable[] to MCP envelope when non-empty."""
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.activities.get_activity",
@@ -306,7 +302,7 @@ class TestActivityTools:
         assert "unavailable" not in result
 
     def test_activity_get_multisport_unions_child_manifests(self, mocker: Any) -> None:
-        """U11: multisport parent envelope unions children with leg_index."""
+        """Multisport parent envelope unions children with leg_index."""
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.activities.get_activity",
@@ -343,7 +339,7 @@ class TestActivityTools:
         assert "unavailable" not in result
 
     def test_activity_laps_run_uses_raw_splits(self, mocker: Any) -> None:
-        """U8: running activity routes to get_activity_splits (raw URL)."""
+        """Running activity routes to get_activity_splits (raw URL)."""
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.activities.get_activity",
@@ -365,7 +361,7 @@ class TestActivityTools:
         typed.assert_not_called()
 
     def test_activity_laps_pool_swim_uses_typed_splits(self, mocker: Any) -> None:
-        """U8: lap_swimming routes to get_activity_typed_splits (typed method)."""
+        """lap_swimming routes to get_activity_typed_splits (typed method)."""
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.activities.get_activity",
@@ -388,7 +384,7 @@ class TestActivityTools:
         splits.assert_not_called()
 
     def test_activity_laps_open_water_swim_uses_raw_splits(self, mocker: Any) -> None:
-        """U8: open_water_swimming routes to splits (lapDTOs), not typed_splits."""
+        """open_water_swimming routes to splits (lapDTOs), not typed_splits."""
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.activities.get_activity",
@@ -411,7 +407,6 @@ class TestActivityTools:
             _call(server, "activity_laps", {"activity_id": 0})
 
     def test_activity_laps_multisport_fan_out_with_leg_index(self, mocker: Any) -> None:
-        """Multisport parent laps fetches each child and stamps leg_index."""
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.activities.get_activity",
@@ -446,7 +441,6 @@ class TestActivityTools:
         assert leg_indices == {0, 1, 2}
 
     def test_activity_hr_zones_returns_envelope(self, mocker: Any) -> None:
-        """U10: activity_hr_zones returns one row per zone."""
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.activities.get_activity_hr_in_timezones",
@@ -475,7 +469,6 @@ class TestActivityTools:
             _call(server, "activity_hr_zones", {"activity_id": -1})
 
     def test_activity_metrics_describe_returns_descriptors(self, mocker: Any) -> None:
-        """U12: activity_metrics_describe returns one row per metric descriptor."""
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.activities.get_activity_details",
@@ -632,7 +625,7 @@ def test_activity_detail_metrics_auto_fits_sample_cap_to_channel_count(mocker: A
     auto = _call(server, "activity_detail_metrics", {"activity_id": 1})
     explicit = _call(server, "activity_detail_metrics", {"activity_id": 1, "max_samples": 1000})
 
-    # 6 channels -> 2400 // 6 = 400-sample budget instead of the 1000 default.
+    # 6 channels -> 2400 // 6 = 400-sample cap.
     assert auto["samples_total"] == 1842
     assert auto["stride"] == 5
     assert auto["samples_returned"] == 369

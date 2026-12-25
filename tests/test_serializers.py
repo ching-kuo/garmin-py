@@ -44,11 +44,6 @@ from garmin_cli.serializers import (
 )
 
 
-# ---------------------------------------------------------------------------
-# select_latest_dated_rows
-# ---------------------------------------------------------------------------
-
-
 class TestSelectLatestDatedRows:
 
     def test_returns_only_latest_date_rows(self) -> None:
@@ -70,10 +65,6 @@ class TestSelectLatestDatedRows:
         rows: list[dict[str, object]] = [{"date": "2026-03-11", "vo2max": 52.0}]
         assert select_latest_dated_rows(rows) == rows
 
-
-# ---------------------------------------------------------------------------
-# serialize_sleep
-# ---------------------------------------------------------------------------
 
 class TestSerializeSleep:
 
@@ -111,9 +102,6 @@ class TestSerializeSleep:
             for key in ("date", "bedtime", "wake_time", "duration_hours", "deep_min", "light_min", "rem_min", "awake_min", "score"):
                 assert key in item
 
-# ---------------------------------------------------------------------------
-# serialize_hrv
-# ---------------------------------------------------------------------------
 
 class TestSerializeHrv:
 
@@ -174,9 +162,6 @@ class TestSerializeHrv:
     def test_range_payload(self, raw: dict, expected: list) -> None:
         assert serialize_hrv(raw) == expected
 
-# ---------------------------------------------------------------------------
-# serialize_weight
-# ---------------------------------------------------------------------------
 
 class TestSerializeWeight:
 
@@ -193,9 +178,6 @@ class TestSerializeWeight:
         result = serialize_weight({})
         assert isinstance(result, list)
 
-# ---------------------------------------------------------------------------
-# serialize_activity_summary
-# ---------------------------------------------------------------------------
 
 class TestSerializeActivitySummary:
 
@@ -305,10 +287,6 @@ class TestSerializeActivitySummary:
             assert row[key] == value
 
 
-# ---------------------------------------------------------------------------
-# serialize_multisport_children
-# ---------------------------------------------------------------------------
-
 class TestSerializeMultisportChildren:
 
     def test_returns_child_rows(self, sample_multisport_children_raw: Any) -> None:
@@ -347,9 +325,6 @@ class TestSerializeMultisportChildren:
         assert result[0]["distance_km"] == pytest.approx(1.5, rel=0.01)
         assert result[0]["avg_hr"] == 140
 
-# ---------------------------------------------------------------------------
-# serialize_calendar_workout
-# ---------------------------------------------------------------------------
 
 class TestSerializeCalendarWorkout:
 
@@ -738,9 +713,6 @@ class TestSerializeWorkoutDetailStructure:
             {"type": "rest", "duration": {"type": "time", "value": 120.0}},
         ]
 
-# ---------------------------------------------------------------------------
-# serialize_thresholds
-# ---------------------------------------------------------------------------
 
 class TestSerializeThresholds:
 
@@ -1138,10 +1110,6 @@ class TestSerializePersonalRecords:
         assert serialize_personal_records(["not-a-dict", 42]) == []
 
 
-# ---------------------------------------------------------------------------
-# serialize_activity_detail
-# ---------------------------------------------------------------------------
-
 class TestSerializeActivityDetail:
 
     def test_training_response_from_detail_payload_shape(self) -> None:
@@ -1210,14 +1178,12 @@ class TestSerializeActivityDetail:
         result = serialize_activity_detail(raw)
         assert len(result) == 1
         row = result[0]
-        # base fields
         assert row["id"] == 1
         assert row["name"] == "Morning Ride"
         assert row["type"] == "cycling"
         assert row["distance_km"] == pytest.approx(50.0, rel=0.01)
         assert row["duration_min"] == pytest.approx(90.0, rel=0.01)
         assert row["avg_hr"] == 145
-        # extended fields
         assert row["max_hr"] == 178
         assert row["calories"] == 850
         assert row["elevation_gain_m"] == pytest.approx(600.0, rel=0.01)
@@ -1395,11 +1361,6 @@ class TestSerializeActivityDetail:
             assert col in COLUMNS_ACTIVITY_DETAIL
 
 
-# ---------------------------------------------------------------------------
-# Sport-aware activity detail (U4): union schema + sport-specific projection
-# ---------------------------------------------------------------------------
-
-
 class TestSportAwareActivityDetail:
     """Detail rows must contain every UNION_COLUMNS key regardless of sport."""
 
@@ -1412,12 +1373,9 @@ class TestSportAwareActivityDetail:
             "normPower": 240.0,
         }
         row = serialize_activity_detail(raw)[0]
-        # every union column is present
         assert set(row.keys()) == set(COLUMNS_ACTIVITY_DETAIL)
-        # cycling values populated
         assert row["avg_power_w"] == pytest.approx(220.0)
         assert row["norm_power_w"] == pytest.approx(240.0)
-        # running-only & swim-only keys are present but null
         for key in ("avg_ground_contact_time", "avg_vertical_oscillation",
                     "avg_stride_length", "swolf", "total_strokes"):
             assert key in row
@@ -1444,7 +1402,6 @@ class TestSportAwareActivityDetail:
         assert row["avg_stride_length"] == pytest.approx(132.0)
         assert row["aerobic_training_effect"] == pytest.approx(3.2)
         assert row["anaerobic_training_effect"] == pytest.approx(1.4)
-        # cycling power should remain null
         assert row["avg_power_w"] is None
         assert row["norm_power_w"] is None
         assert row["tss"] is None
@@ -1464,7 +1421,6 @@ class TestSportAwareActivityDetail:
         assert row["total_strokes"] == 720
         assert row["avg_stroke_rate"] == pytest.approx(28.5)
         assert row["distance_per_stroke"] == pytest.approx(1.85)
-        # cycling/running keys remain null
         assert row["avg_power_w"] is None
         assert row["avg_ground_contact_time"] is None
 
@@ -1491,10 +1447,8 @@ class TestSportAwareActivityDetail:
             "maxHR": 150,
         }
         row = serialize_activity_detail(raw)[0]
-        # universal keys populated
         assert row["calories"] == 200
         assert row["max_hr"] == 150
-        # sport-specific keys remain null
         assert row["avg_power_w"] is None
         assert row["avg_ground_contact_time"] is None
         assert row["swolf"] is None
@@ -1504,7 +1458,6 @@ class TestSportAwareActivityDetail:
         raw = {"activityId": 1, "calories": 100}
         row = serialize_activity_detail(raw)[0]
         assert row["calories"] == 100
-        # all sport-specific keys are present and null
         assert row["avg_power_w"] is None
         assert row["swolf"] is None
 
@@ -1516,11 +1469,6 @@ class TestColumnsForSportInSerializers:
         cycling_cols = columns_for_sport("cycling")
         assert "avg_power_w" in cycling_cols
         assert "avg_ground_contact_time" not in cycling_cols
-
-
-# ---------------------------------------------------------------------------
-# Activity laps serializer (U7)
-# ---------------------------------------------------------------------------
 
 
 class TestSerializeActivityLaps:
@@ -1550,7 +1498,6 @@ class TestSerializeActivityLaps:
         assert rows[0]["norm_power_w"] == 235
         assert rows[0]["distance_km"] == pytest.approx(5.0, rel=0.01)
         assert rows[0]["duration_min"] == pytest.approx(10.0, rel=0.01)
-        # running fields are present but null for cycling laps
         for key in ("avg_ground_contact_time", "avg_vertical_oscillation",
                     "avg_vertical_ratio", "avg_stride_length"):
             assert key in rows[0]
@@ -1576,7 +1523,6 @@ class TestSerializeActivityLaps:
         assert row["avg_vertical_oscillation"] == pytest.approx(8.2)
         assert row["avg_vertical_ratio"] == pytest.approx(6.1)
         assert row["avg_stride_length"] == pytest.approx(130.0)
-        # cycling power fields present but null
         assert row["avg_power_w"] is None
         assert row["norm_power_w"] is None
 
@@ -1631,7 +1577,6 @@ class TestSerializeActivityLaps:
         assert row["avg_power_w"] is None
         assert row["max_power_w"] is None
         assert row["norm_power_w"] is None
-        # base fields populated
         assert row["avg_hr"] == 145
 
     def test_unknown_sport_falls_through_to_lap_dtos(self) -> None:
@@ -1641,11 +1586,6 @@ class TestSerializeActivityLaps:
         rows = serialize_activity_laps(activity, splits)
         assert len(rows) == 1
         assert rows[0]["avg_hr"] == 130
-
-
-# ---------------------------------------------------------------------------
-# Activity HR zones serializer
-# ---------------------------------------------------------------------------
 
 
 class TestSerializeActivityHrZones:
@@ -1709,13 +1649,8 @@ class TestSerializeActivityHrZones:
         assert tuple(rows[0].keys()) == COLUMNS_ACTIVITY_HR_ZONES
 
 
-# ---------------------------------------------------------------------------
-# Metrics descriptors (U12)
-# ---------------------------------------------------------------------------
-
-
 class TestSerializeCapabilityManifest:
-    """U11: capability manifest covers full registry union with two reasons."""
+    """Capability manifest covers full registry union with two reasons."""
 
     def test_cycling_with_power_omits_power_from_manifest(self) -> None:
         from garmin_cli.serializers import (
@@ -1732,10 +1667,8 @@ class TestSerializeCapabilityManifest:
         projected = serialize_activity_detail(raw)[0]
         manifest = serialize_capability_manifest(raw, projected)
         fields = {entry["field"]: entry["reason"] for entry in manifest}
-        # cycling values present → not in manifest
         for key in ("avg_power_w", "norm_power_w", "tss", "intensity_factor"):
             assert key not in fields
-        # running and swim metrics tagged not_applicable_to_sport
         for key in ("avg_ground_contact_time", "avg_stride_length", "swolf", "total_strokes"):
             assert fields.get(key) == MANIFEST_REASON_NOT_APPLICABLE
 
@@ -1832,7 +1765,6 @@ class TestSerializeCapabilityManifest:
         from garmin_cli.serializers import serialize_activity_detail
         projected = serialize_activity_detail(raw)[0]
         manifest = serialize_capability_manifest(raw, projected)
-        # cycling-specific present-and-populated keys do not appear
         for key in ("avg_power_w", "norm_power_w", "tss", "intensity_factor",
                     "avg_cadence_rpm", "aerobic_training_effect", "vo2max"):
             assert all(e["field"] != key for e in manifest)
@@ -1859,7 +1791,6 @@ class TestSerializeCapabilityManifest:
         )
         raw = {"activityId": 1, "activityType": {"typeKey": "weightlifting"}}
         manifest = serialize_capability_manifest(raw)
-        # every sport-specific metric (sports != None) should be tagged
         sport_specific = [e for e in manifest if e["reason"] == MANIFEST_REASON_NOT_APPLICABLE]
         assert len(sport_specific) >= 5  # at least running + cycling + swim metrics
 

@@ -176,8 +176,6 @@ def collect_snapshot(
             if sections.get(name) == [] and not any(entry["section"] == name for entry in [*unavailable, *errors]):
                 unavailable.append({"section": name, "reason": "no_data"})
 
-    # Resting HR is charged as two requests: the range may need a per-day
-    # fill for today. Stress is one daily-summaries request.
     fetch_with_current("resting_hr", partial(get_resting_hr_range, recent_start, as_of), serialize_resting_hr, 2)
     fetch_with_current("stress", partial(get_stress_range, recent_start, as_of), serialize_stress, 1)
     fetch(
@@ -187,9 +185,7 @@ def collect_snapshot(
     )
     fetch("spo2", lambda: get_spo2(as_of), serialize_spo2)
     fetch("training_status", lambda: get_training_status(as_of), serialize_training_status)
-    # Seven dates (today plus six) touch at most two calendar weeks, so this
-    # window costs up to CALENDAR_REQUESTS (two pages plus the by-period
-    # lookup); an 8th date could touch a third week and blow the budget.
+    # Seven dates at most: a longer window could touch a third calendar week and exceed CALENDAR_REQUESTS.
     fetch(
         "calendar",
         lambda: get_calendar_range_counted(as_of, as_of + timedelta(days=6)),

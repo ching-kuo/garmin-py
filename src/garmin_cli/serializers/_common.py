@@ -76,7 +76,6 @@ _TS_FORMATS: tuple[str, ...] = ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S")
 
 
 def _parse_garmin_ts(value: Any) -> datetime | None:
-    """Parse a Garmin naive timestamp string into a datetime, or None."""
     if not isinstance(value, str) or not value:
         return None
     text = value.strip().replace(" ", "T")
@@ -91,7 +90,6 @@ def _parse_garmin_ts(value: Any) -> datetime | None:
 
 
 def _gmt_local_offset(gmt_value: Any, local_value: Any) -> timedelta | None:
-    """Return the local-minus-GMT offset implied by an activity's two stamps."""
     gmt = _parse_garmin_ts(gmt_value)
     local = _parse_garmin_ts(local_value)
     if gmt is None or local is None:

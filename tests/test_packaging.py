@@ -21,9 +21,7 @@ def test_pyproject_package_discovery_src_only() -> None:
 
 
 def test_runtime_version_matches_pyproject() -> None:
-    """__version__ derives from installed metadata, so it must equal the
-    single source of truth in pyproject.toml -- guards against the drift that
-    left it pinned at 1.2.0 through several releases."""
+    """__version__ comes from installed metadata and must match pyproject.toml."""
     from garmin_cli import __version__
 
     pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
@@ -35,10 +33,11 @@ def test_runtime_version_matches_pyproject() -> None:
 
 
 def test_cli_version_flag_reports_package_version() -> None:
-    """`--version` must surface the package's own `__version__` end-to-end,
-    exercising the click version_option wiring. The pyproject<->metadata equality
-    is owned by test_runtime_version_matches_pyproject; asserting against
-    __version__ here keeps each test failing for exactly one reason."""
+    """`--version` must print the package's own `__version__` (the click wiring).
+
+    Compared with `__version__`, not pyproject: test_runtime_version_matches_pyproject
+    owns that equality, so each test fails for one reason.
+    """
     from click.testing import CliRunner
 
     from garmin_cli import __version__
@@ -50,10 +49,8 @@ def test_cli_version_flag_reports_package_version() -> None:
 
 
 def test_console_script_entry_point_loads() -> None:
-    """The `garmin-cli` console script must resolve to its `main` entry; a rename
-    or typo in pyproject's [project.scripts] ships a broken command that
-    import-level tests never exercise. `load()` raises on a bad target, and the
-    identity check pins the exact symbol a rename would silently break."""
+    """A typo in pyproject's [project.scripts] ships a broken command that
+    import-level tests never exercise."""
     from importlib.metadata import entry_points
 
     from garmin_cli.cli import main

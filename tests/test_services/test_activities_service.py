@@ -67,11 +67,6 @@ def _multisport(mocker: Any, parent: bool, children: list[dict[str, Any]]) -> An
     return mocker.patch(f"{_SERVICE}.get_multisport_children", return_value=children)
 
 
-# ---------------------------------------------------------------------------
-# fetch_one_activity_laps -- sport routing
-# ---------------------------------------------------------------------------
-
-
 class TestFetchOneActivityLaps:
     def test_running_routes_to_raw_splits(self, rec: _Recorder) -> None:
         activity = {"activityType": {"typeKey": "running"}}
@@ -100,18 +95,12 @@ class TestFetchOneActivityLaps:
         assert "cycling" in profile.type_keys
 
 
-# ---------------------------------------------------------------------------
-# fetch_laps_for_activity -- multisport fan-out
-# ---------------------------------------------------------------------------
-
-
 class TestFetchLapsForActivity:
     def test_non_multisport_delegates_to_single(self, mocker: Any, rec: _Recorder) -> None:
         _multisport(mocker, False, [])
         activity = {"activityType": {"typeKey": "running"}}
         rows, _profile = fetch_laps_for_activity(activity, 10)
         assert rec.splits_calls == [10]
-        # single (non-multisport) activities carry no leg_index
         assert all("leg_index" not in row for row in rows)
 
     def test_multisport_fans_out_and_stamps_leg_index(self, mocker: Any, rec: _Recorder) -> None:
@@ -155,13 +144,10 @@ class TestFetchLapsForActivity:
         _multisport(mocker, True, [])
         parent = {"activityType": {"typeKey": "multi_sport"}}
         rows, _profile = fetch_laps_for_activity(parent, 400)
-        # empty children -> treat parent itself as a single activity
         assert rec.splits_calls == [400]
         assert all("leg_index" not in row for row in rows)
 
     def test_preresolved_children_skip_get_multisport_children_call(self, mocker: Any, rec: _Recorder) -> None:
-        """Passing ``children`` (e.g. already fetched by the caller for another
-        purpose) must skip the redundant ``get_multisport_children`` round-trip."""
         parent = {"activityType": {"typeKey": "multi_sport"}}
         children = [
             {"activityId": 501, "activityType": {"typeKey": "cycling"}},
@@ -172,11 +158,6 @@ class TestFetchLapsForActivity:
         get_children.assert_not_called()
         assert rec.splits_calls == [501, 502]
         assert {row["leg_index"] for row in rows} == {0, 1}
-
-
-# ---------------------------------------------------------------------------
-# build_capability_manifest
-# ---------------------------------------------------------------------------
 
 
 def _serialize_detail(activity: dict[str, Any]) -> list[dict[str, Any]]:
@@ -225,5 +206,4 @@ class TestBuildCapabilityManifest:
         # one entry per child, leg_index 0..2, parent projection not used
         assert [e["leg_index"] for e in manifest] == [0, 1, 2]
         assert [e["activity_id"] for e in manifest] == [101, 102, 103]
-        # each child entry is projected from that child's own detail row
         assert manifest[1]["projected"] == {"id": 102}

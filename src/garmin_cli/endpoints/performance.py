@@ -104,7 +104,6 @@ def _optional_ftp(sport: str) -> Any:
         raise
 
 
-
 def _merge_threshold(
     thresholds_by_sport: dict[str, dict[str, Any]],
     sport: str,

@@ -99,12 +99,11 @@ def _orphan_workout_reaper(garth_session: str, rate_limiter: Any) -> Iterator[No
 
 
 def test_mcp_workout_full_lifecycle(mcp_server_live, rate_limiter):
-    """AE1-AE4: dry_run -> create -> schedule -> update -> delete."""
+    """dry_run -> create -> schedule -> update -> get -> delete."""
     name = make_e2e_workout_name("lifecycle")
     workout = _minimal_workout(name)
     schedule_on = (date.today() + timedelta(days=90)).isoformat()
 
-    # 1) Dry-run create returns a wire payload and makes no Garmin write.
     dry = _call_tool_json(
         mcp_server_live,
         rate_limiter,
@@ -120,7 +119,6 @@ def test_mcp_workout_full_lifecycle(mcp_server_live, rate_limiter):
 
     created_id: int | None = None
     try:
-        # 2) Live create.
         created = _call_tool_json(
             mcp_server_live,
             rate_limiter,
@@ -134,7 +132,6 @@ def test_mcp_workout_full_lifecycle(mcp_server_live, rate_limiter):
         created_id = row["workout_id"]
         assert isinstance(created_id, int)
 
-        # 3) Schedule on a far-future date.
         scheduled = _call_tool_json(
             mcp_server_live,
             rate_limiter,
@@ -147,7 +144,6 @@ def test_mcp_workout_full_lifecycle(mcp_server_live, rate_limiter):
         assert sched_row["action"] == "scheduled"
         assert sched_row["workout_id"] == created_id
 
-        # 4) Update (merge preserves lineage).
         updated_name = make_e2e_workout_name("lifecycle-renamed")
         updated = _call_tool_json(
             mcp_server_live,
@@ -161,7 +157,6 @@ def test_mcp_workout_full_lifecycle(mcp_server_live, rate_limiter):
         assert upd_row["action"] == "updated"
         assert upd_row["workout_id"] == created_id
 
-        # 5) Verify rename and that workout_id is unchanged.
         fetched = _call_tool_json(
             mcp_server_live,
             rate_limiter,

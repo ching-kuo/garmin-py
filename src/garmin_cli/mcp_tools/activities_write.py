@@ -233,10 +233,7 @@ def register_activity_write_tools(mcp: MCPServer, config: CliConfig) -> None:
             try:
                 _write_confined(target, payload, overwrite=overwrite)
             except OSError as exc:
-                # Disk-level failure after validation (permissions, disk full,
-                # target raced into a directory): classify so the write audit
-                # still emits exactly one event and the MCP layer gets a
-                # ToolError instead of a raw exception.
+                # Disk failure after validation (full, permissions, race): give the caller the JSON error contract.
                 raise GarminCliError(
                     error=f"Failed to write output file: {exc}",
                     error_code="INTERNAL_ERROR",

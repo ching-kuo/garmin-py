@@ -17,9 +17,6 @@ from garmin_cli.config import CliConfig
 from garmin_cli.exceptions import GarminCliError
 from tests.helpers import make_http_error as _http_error
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 def _make_config(**kwargs: Any) -> CliConfig:
     defaults = {
@@ -38,10 +35,6 @@ def _reset_probe_cache() -> None:
     auth_module._invalidate_probe_cache()
     auth_module._stash_pending_mfa(None)
 
-
-# ---------------------------------------------------------------------------
-# Resume-success path
-# ---------------------------------------------------------------------------
 
 class TestEnsureAuthenticatedResumeSuccess:
 
@@ -78,10 +71,6 @@ class TestEnsureAuthenticatedResumeSuccess:
         ensure_authenticated(config)
         mock_garth.login.assert_not_called()
 
-
-# ---------------------------------------------------------------------------
-# Resume-fails, no credentials
-# ---------------------------------------------------------------------------
 
 class TestEnsureAuthenticatedNoCredentials:
 
@@ -128,11 +117,6 @@ class TestEnsureAuthenticatedNoCredentials:
         assert exc_info.value.error_code == "AUTH_MISSING"
         assert ("GARTH_HOME is no longer read; set GARMIN_HOME." in exc_info.value.error) is hinted
 
-
-
-# ---------------------------------------------------------------------------
-# Resume-fails, has credentials, login succeeds
-# ---------------------------------------------------------------------------
 
 class TestEnsureAuthenticatedLoginSuccess:
 
@@ -225,10 +209,6 @@ class TestEnsureAuthenticatedLoginSuccess:
         )
 
 
-# ---------------------------------------------------------------------------
-# Resume-fails, has credentials, login fails
-# ---------------------------------------------------------------------------
-
 class TestEnsureAuthenticatedLoginFailure:
 
     def test_raises_garmin_cli_error_when_login_fails(
@@ -249,11 +229,6 @@ class TestEnsureAuthenticatedLoginFailure:
             ensure_authenticated(config)
         assert exc_info.value.error_code == "AUTH_FAILED"
 
-
-
-# ---------------------------------------------------------------------------
-# MFA-required login flow
-# ---------------------------------------------------------------------------
 
 def _pending_mfa() -> PendingMFA:
     return PendingMFA(client=MagicMock(), client_state={"k": "v"}, garth_home=None)
@@ -487,10 +462,6 @@ class TestMFALogin:
         assert exc_info.value.error_code == "INVALID_INPUT"
 
 
-# ---------------------------------------------------------------------------
-# Security: symlink rejection
-# ---------------------------------------------------------------------------
-
 class TestEnsureAuthenticatedSecurity:
 
     def test_raises_when_garth_home_is_symlink(
@@ -554,10 +525,6 @@ class TestEnsureAuthenticatedSecurity:
         assert actual_mode == 0o700
 
 
-# ---------------------------------------------------------------------------
-# Probe-TTL cache tests
-# ---------------------------------------------------------------------------
-
 class TestProbeTtlCache:
 
     def test_ttl_hit_skips_resume_and_probe(
@@ -573,14 +540,12 @@ class TestProbeTtlCache:
 
         config = _make_config(garth_home=str(garth_dir))
 
-        # First call — probe runs and warms cache.
         ensure_authenticated(config)
         assert mock_garth.resume.call_count == 1
         assert mock_garth.session_connectapi.call_count == 1
 
         mock_garth.reset_mock()
 
-        # Second call — cache hit, no resume, no probe.
         ensure_authenticated(config)
         mock_garth.resume.assert_not_called()
         mock_garth.session_connectapi.assert_not_called()
@@ -677,15 +642,7 @@ class TestProbeTtlCache:
     def test_auth_failure_invalidates_cache(
         self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """After a probe failure the cache must be cleared so the NEXT call re-probes.
-
-        Scenario:
-        1. First call: probe fails with 401 → falls through to login (cache stays empty).
-        2. Second call: probe succeeds → cache warms.
-        3. Third call: cache hit → no resume/probe.
-        4. Manually invalidate cache (simulating expiry / garth_home change).
-        5. Fourth call: no cache hit → resume+probe.
-        """
+        """After a probe failure the cache must be cleared so the NEXT call re-probes."""
         monkeypatch.setenv("GARMIN_CLI_AUTH_PROBE_TTL", "600")
         garth_dir = tmp_path / "garth"
         garth_dir.mkdir(mode=0o700)
@@ -703,18 +660,15 @@ class TestProbeTtlCache:
         assert mock_garth.resume.call_count == 1
         mock_garth.login.assert_called_once()
 
-        # Next probe succeeds.
         mock_garth.session_connectapi.side_effect = None
         mock_garth.reset_mock()
 
-        # Second call — resume+probe runs, cache warms.
         ensure_authenticated(config)
         assert mock_garth.resume.call_count == 1
         assert mock_garth.session_connectapi.call_count == 1
 
         mock_garth.reset_mock()
 
-        # Third call — cache hit, zero I/O.
         ensure_authenticated(config)
         mock_garth.resume.assert_not_called()
         mock_garth.session_connectapi.assert_not_called()
@@ -723,7 +677,6 @@ class TestProbeTtlCache:
         auth_module._invalidate_probe_cache(str(garth_dir))
         mock_garth.reset_mock()
 
-        # Fourth call — no cache → resume+probe again.
         ensure_authenticated(config)
         assert mock_garth.resume.call_count == 1
         assert mock_garth.session_connectapi.call_count == 1
@@ -739,7 +692,6 @@ class TestProbeTtlCache:
         mock_garth = MagicMock()
         mocker.patch("garmin_cli.auth.garth", mock_garth)
 
-        # Warm the cache with a successful probe.
         config = _make_config(garth_home=str(garth_dir))
         ensure_authenticated(config)
         assert mock_garth.resume.call_count == 1
@@ -748,7 +700,6 @@ class TestProbeTtlCache:
         auth_module._invalidate_probe_cache()
 
         mock_garth.reset_mock()
-        # After invalidation a fresh call must resume+probe.
         ensure_authenticated(config)
         assert mock_garth.resume.call_count == 1
         assert mock_garth.session_connectapi.call_count == 1
@@ -779,7 +730,7 @@ class TestProbeTtlCache:
     def test_cache_hit_returns_immediately_with_zero_io(
         self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """On a cache hit, no disk reads and no network calls are made."""
+        """A cache hit neither resumes the session nor calls the network."""
         monkeypatch.setenv("GARMIN_CLI_AUTH_PROBE_TTL", "600")
         garth_dir = tmp_path / "garth"
         garth_dir.mkdir(mode=0o700)
@@ -792,7 +743,6 @@ class TestProbeTtlCache:
 
         mock_garth.reset_mock()
 
-        # Patch resume and connectapi to fail — they must not be called.
         mock_garth.resume.side_effect = Exception("should not be called")
         mock_garth.session_connectapi.side_effect = Exception("should not be called")
 
@@ -802,8 +752,7 @@ class TestProbeTtlCache:
     def test_cache_hit_skips_directory_security_check(
         self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The stat/chmod security check runs on cache misses only, so a hot
-        MCP server does no per-call disk I/O."""
+        """The directory security check runs on cache misses only."""
         monkeypatch.setenv("GARMIN_CLI_AUTH_PROBE_TTL", "600")
         garth_dir = tmp_path / "garth"
         garth_dir.mkdir(mode=0o700)
@@ -820,10 +769,6 @@ class TestProbeTtlCache:
         ensure_authenticated(config)  # cache hit — security check skipped
         assert secure.call_count == 1
 
-
-# ---------------------------------------------------------------------------
-# Read-only session probe
-# ---------------------------------------------------------------------------
 
 class TestProbeSessionStatusReadOnly:
 
@@ -872,10 +817,6 @@ class TestProbeSessionStatusReadOnly:
         assert backend._backend is None
 
 
-# ---------------------------------------------------------------------------
-# Concurrency safety tests
-# ---------------------------------------------------------------------------
-
 class TestConcurrencySafety:
 
     def test_concurrent_calls_do_not_double_login(
@@ -906,7 +847,6 @@ class TestConcurrencySafety:
         barrier = threading.Barrier(n_threads)
         errors: list[Exception] = []
 
-        # Warm the cache in the main thread first.
         ensure_authenticated(config)
         assert resume_count == 1
 
@@ -927,7 +867,6 @@ class TestConcurrencySafety:
             t.join()
 
         assert not errors
-        # All threads hit the cache — zero resume calls.
         assert resume_count == 0
 
     def test_lock_protects_probe_cache_under_concurrent_access(

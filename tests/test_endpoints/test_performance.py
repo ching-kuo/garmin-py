@@ -1,4 +1,4 @@
-"""Tests for garmin_cli.endpoints.performance — threshold and VO2max functions."""
+"""Tests for garmin_cli.endpoints.performance."""
 from __future__ import annotations
 
 from datetime import date
@@ -19,10 +19,6 @@ from garmin_cli.endpoints.performance import (
 from garmin_cli.exceptions import GarminCliError
 from tests.helpers import make_http_error as _http_error
 
-
-# ---------------------------------------------------------------------------
-# get_personal_records
-# ---------------------------------------------------------------------------
 
 class TestGetPersonalRecords:
 
@@ -51,10 +47,6 @@ class TestGetPersonalRecords:
             get_personal_records()
         assert exc_info.value.error_code == "NOT_FOUND"
 
-
-# ---------------------------------------------------------------------------
-# get_zone_tables
-# ---------------------------------------------------------------------------
 
 class TestGetZoneTables:
 
@@ -125,10 +117,6 @@ class TestGetZoneTables:
         assert exc_info.value.error_code != "NOT_FOUND"
 
 
-# ---------------------------------------------------------------------------
-# get_lactate_threshold
-# ---------------------------------------------------------------------------
-
 class TestGetLactateThreshold:
 
     def test_uses_verified_latest_lactate_threshold_endpoint(self, mocker: Any) -> None:
@@ -160,10 +148,6 @@ class TestGetLactateThreshold:
         assert exc_info.value.error_code == "SERVER_ERROR"
 
 
-# ---------------------------------------------------------------------------
-# get_ftp
-# ---------------------------------------------------------------------------
-
 class TestGetFtp:
 
     def test_http_404_raises_not_found_code(self, mocker: Any) -> None:
@@ -185,10 +169,6 @@ class TestGetFtp:
         assert "/biometric-service/biometric/powerToWeight/latest/" in call_str
         assert "Cycling" in call_str
 
-
-# ---------------------------------------------------------------------------
-# get_vo2max
-# ---------------------------------------------------------------------------
 
 class TestGetVo2max:
 
@@ -232,10 +212,6 @@ class TestGetVo2max:
         assert "/metrics-service/metrics/maxmet/daily/" in call_url
 
 
-# ---------------------------------------------------------------------------
-# get_all_thresholds
-# ---------------------------------------------------------------------------
-
 class TestGetAllThresholds:
 
     def test_returns_dict(self, mocker: Any, sample_all_thresholds_raw: Any) -> None:
@@ -262,7 +238,6 @@ class TestGetAllThresholds:
         mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
 
         result = get_all_thresholds()
-        # Returns dict (possibly empty if no threshold data available)
         assert isinstance(result, dict)
 
     def test_missing_optional_ftp_does_not_abort_aggregation(self, mocker: Any) -> None:

@@ -195,8 +195,7 @@ class TestCoachSnapshot:
         ]
 
     def test_extended_daily_baselines_cost_no_extra_requests(self, mocker: Any) -> None:
-        # Stress used to cost one request per day, which pushed extended
-        # baselines over the cap; it is one range request now.
+        # Stress is one range request; one request per day would push extended baselines over the cap.
         _stub_reads(mocker)
         stress = mocker.patch("garmin_cli.services.coaching_snapshot.get_stress_range", return_value=[])
 

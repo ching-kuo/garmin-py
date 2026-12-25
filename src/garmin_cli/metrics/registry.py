@@ -48,9 +48,6 @@ class MetricEntry:
     formatter: Callable[[Any], Any] | None = None
 
 
-# --- Resolver helpers --------------------------------------------------------
-
-
 def _walk(value: Any, path: tuple[str, ...]) -> Any:
     current: Any = value
     for key in path:
@@ -84,16 +81,7 @@ def resolve(
     return None
 
 
-# --- Value transforms (preserve existing serializer semantics) ---------------
-# Canonical converters live in ``garmin_cli.units``; the private aliases above
-# keep the formatter references below readable.
-
-
-# --- Registry entries --------------------------------------------------------
-
-
 _ENTRIES: tuple[MetricEntry, ...] = (
-    # --- Summary base fields -------------------------------------------------
     MetricEntry(
         key="id",
         source_paths=(("activityId",),),
@@ -157,7 +145,6 @@ _ENTRIES: tuple[MetricEntry, ...] = (
         ),
         sports=None,
     ),
-    # --- Detail fields, universal -------------------------------------------
     MetricEntry(
         key="max_hr",
         source_paths=(
@@ -208,7 +195,6 @@ _ENTRIES: tuple[MetricEntry, ...] = (
         sports=None,
         formatter=_to_kmh,
     ),
-    # --- Running-specific ---------------------------------------------------
     MetricEntry(
         key="avg_cadence_spm",
         source_paths=(
@@ -249,7 +235,6 @@ _ENTRIES: tuple[MetricEntry, ...] = (
         ),
         sports=RUNNING_TYPE_KEYS,
     ),
-    # --- Cycling-specific ---------------------------------------------------
     MetricEntry(
         key="avg_cadence_rpm",
         source_paths=(
@@ -366,7 +351,6 @@ _ENTRIES: tuple[MetricEntry, ...] = (
         sports=RUNNING_TYPE_KEYS | CYCLING_TYPE_KEYS,
         formatter=lambda minutes: None if minutes is None else minutes / 60,
     ),
-    # --- Pool-swim aggregates -----------------------------------------------
     MetricEntry(
         key="swolf",
         source_paths=(

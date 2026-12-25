@@ -9,10 +9,6 @@ from click.testing import CliRunner
 from garmin_cli.cli import cli
 
 
-# ---------------------------------------------------------------------------
-# activity metrics-describe command
-# ---------------------------------------------------------------------------
-
 class TestActivityMetricsDescribeCommand:
 
     def test_metrics_describe_calls_auth(self, mocker: Any) -> None:

@@ -13,7 +13,6 @@ from tests.e2e.conftest import (
 
 @pytest.fixture(scope="module")
 def workout_id(request, cli_runner, rate_limiter, garth_session):
-    """Fetch the first workout ID for use in tests requiring an ID."""
     if not request.config.getoption("--e2e", default=False):
         return None
     return fetch_first_resource_id(cli_runner, rate_limiter, "workout")

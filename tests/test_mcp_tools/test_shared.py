@@ -1,4 +1,4 @@
-"""Shared / cross-cutting MCP tool tests (moved from test_mcp_server.py; assertions unchanged)."""
+"""Shared / cross-cutting MCP tool tests."""
 from __future__ import annotations
 
 import asyncio
@@ -115,8 +115,6 @@ def test_envelope_cap_pages_and_sets_next_offset() -> None:
 
 
 class TestToolRegistration:
-    """Verify all expected tools are registered."""
-
     EXPECTED_TOOLS = frozenset({
         "health_sleep",
         "health_hrv",
@@ -183,8 +181,6 @@ class TestToolRegistration:
 
 
 class TestInputValidation:
-    """Verify input validation raises ToolError."""
-
     def _server(self) -> Any:
         return create_mcp_server(_config())
 
@@ -398,8 +394,6 @@ class TestImportGuard:
 
 
 class TestCollectReportSections:
-    """Unit-test the per-section fan-out / isolation helper directly."""
-
     def test_ok_sections_collected(self) -> None:
         from garmin_cli.mcp_tools._shared import _collect_report_sections
 

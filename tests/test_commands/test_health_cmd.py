@@ -16,10 +16,6 @@ _json_flag_variants = pytest.mark.parametrize(
 )
 
 
-# ---------------------------------------------------------------------------
-# sleep command
-# ---------------------------------------------------------------------------
-
 class TestSleepCommand:
 
     def test_sleep_days_exit_code_0(self, mocker: Any) -> None:
@@ -218,11 +214,6 @@ class TestSleepCommand:
         assert parsed["count"] == 0
 
 
-
-# ---------------------------------------------------------------------------
-# hrv command
-# ---------------------------------------------------------------------------
-
 class TestHrvCommand:
 
     def test_hrv_json_exit_0(self, mocker: Any) -> None:
@@ -277,10 +268,6 @@ class TestHrvCommand:
         assert parsed["count"] == 0
         assert parsed["data"] == []
 
-
-# ---------------------------------------------------------------------------
-# weight command
-# ---------------------------------------------------------------------------
 
 class TestWeightCommand:
 
@@ -486,10 +473,6 @@ def test_health_status_single_day_command(mocker: Any) -> None:
     assert row["monthly_load_aerobic_low"] is None
 
 
-# ---------------------------------------------------------------------------
-# CSV output format
-# ---------------------------------------------------------------------------
-
 class TestHealthCsvOutput:
 
     def test_sleep_csv_no_ansi(self, mocker: Any) -> None:
@@ -514,7 +497,6 @@ class TestHealthCsvOutput:
             return_value=[{"date": "2026-03-11", "score": 80}],
         )
         runner = CliRunner(mix_stderr=False)
-        # --json flag should take precedence over --format csv
         result = runner.invoke(
             cli,
             ["--json", "--format", "csv", "health", "sleep", "--days", "1"],
@@ -523,10 +505,6 @@ class TestHealthCsvOutput:
         parsed = json.loads(result.output)
         assert parsed["ok"] is True
 
-
-# ---------------------------------------------------------------------------
-# Usage errors in JSON mode
-# ---------------------------------------------------------------------------
 
 class TestUsageErrorInJsonMode:
 
@@ -588,10 +566,6 @@ class TestUsageErrorInJsonMode:
         assert parsed["error_code"] == "INVALID_INPUT"
 
 
-# ---------------------------------------------------------------------------
-# Unexpected exception (INTERNAL_ERROR) in JSON mode
-# ---------------------------------------------------------------------------
-
 class TestUnexpectedExceptionInJsonMode:
 
     @_json_flag_variants
@@ -627,10 +601,6 @@ class TestUnexpectedExceptionInJsonMode:
         # (errors go to stderr in table mode)
 
 
-# ---------------------------------------------------------------------------
-# Table output path
-# ---------------------------------------------------------------------------
-
 class TestTableOutput:
 
     def test_sleep_table_output_is_not_json(self, mocker: Any) -> None:
@@ -643,7 +613,6 @@ class TestTableOutput:
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["health", "sleep", "--days", "1"])
         assert result.exit_code == 0
-        # Table output should not be parseable as JSON (it's a table)
         try:
             json.loads(result.output)
             is_json = True

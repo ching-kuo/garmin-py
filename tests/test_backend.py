@@ -281,8 +281,6 @@ class TestSave:
 
 
 class TestTypedWriteWrappers:
-    """The new typed wrappers delegate to the upstream client verbatim."""
-
     def test_update_workout_delegates(self, monkeypatch: pytest.MonkeyPatch) -> None:
         client = MagicMock()
         monkeypatch.setattr(backend, "_backend", client)
@@ -461,14 +459,9 @@ class TestApplyTimeout:
         assert fake_garmin.client.run_request_kwargs[-1]["timeout"] == 30.0
 
 
-# ---------------------------------------------------------------------------
-# Lock / concurrency tests
-# ---------------------------------------------------------------------------
-
 class TestBackendLock:
 
     def test_set_backend_is_thread_safe(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Multiple threads calling _set_backend concurrently must not corrupt state."""
         monkeypatch.setattr(backend, "_backend", None)
         monkeypatch.setattr(backend, "_garth_home", None)
 
@@ -497,7 +490,6 @@ class TestBackendLock:
             t.join()
 
         assert not errors
-        # After all writes, the singleton must be one of the fake clients.
         assert backend._backend in fake_clients
 
     def test_require_backend_raises_when_none(
@@ -530,7 +522,6 @@ class TestBackendLock:
     def test_concurrent_require_backend_never_returns_none(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """_require_backend called from many threads must always return the set client."""
         fake = SimpleNamespace(client=_FakeClient())
         monkeypatch.setattr(backend, "_backend", fake)
 

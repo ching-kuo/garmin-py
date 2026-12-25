@@ -1,4 +1,4 @@
-"""CLI integration tests for workout write commands: create, update, delete, schedule."""
+"""CLI integration tests for workout write commands: create, update, delete, schedule, unschedule."""
 from __future__ import annotations
 
 import json
@@ -11,10 +11,6 @@ from click.testing import CliRunner
 from garmin_cli.cli import cli
 from garmin_cli.exceptions import GarminCliError
 
-
-# ---------------------------------------------------------------------------
-# Shared fixtures and helpers
-# ---------------------------------------------------------------------------
 
 _SAMPLE_WORKOUT_PAYLOAD: dict = {
     "name": "Morning Run",
@@ -48,10 +44,6 @@ _SAMPLE_SCHEDULE_RESPONSE: dict = {
     "workoutId": 12345,
 }
 
-
-# ---------------------------------------------------------------------------
-# workout create command
-# ---------------------------------------------------------------------------
 
 class TestWorkoutCreateCommand:
 
@@ -276,10 +268,6 @@ class TestWorkoutCreateCommand:
         result = runner.invoke(cli, ["workout", "create", str(f)])
         assert result.exit_code == 1
 
-
-# ---------------------------------------------------------------------------
-# workout update command
-# ---------------------------------------------------------------------------
 
 class TestWorkoutUpdateCommand:
 
@@ -536,10 +524,6 @@ class TestWorkoutUpdateCommand:
         assert result.exit_code == 0
 
 
-# ---------------------------------------------------------------------------
-# workout delete command
-# ---------------------------------------------------------------------------
-
 class TestWorkoutDeleteCommand:
 
     def test_delete_exit_code_0_with_confirm_flag(self, mocker: Any) -> None:
@@ -609,10 +593,6 @@ class TestWorkoutDeleteCommand:
         result = runner.invoke(cli, ["workout", "delete", "not-a-number", "--confirm"])
         assert result.exit_code == 1
 
-
-# ---------------------------------------------------------------------------
-# workout schedule command
-# ---------------------------------------------------------------------------
 
 class TestWorkoutScheduleCommand:
 
@@ -723,10 +703,6 @@ class TestWorkoutScheduleCommand:
         assert row["workout_schedule_id"] == _SAMPLE_SCHEDULE_RESPONSE["workoutScheduleId"]
         assert "workoutScheduleId" not in row
 
-
-# ---------------------------------------------------------------------------
-# workout unschedule command
-# ---------------------------------------------------------------------------
 
 class TestWorkoutUnscheduleCommand:
 

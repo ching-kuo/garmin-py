@@ -1,10 +1,4 @@
-"""Tests for the domain-agnostic flat field-table core and its adoption.
-
-The existing ``tests/test_serializers.py`` is the byte-identical regression net
-for serializer *output*; these tests exercise the new
-:mod:`garmin_cli.metrics.field_table` primitives directly and check that
-``FieldTable.columns`` (and so every derived ``COLUMNS_*``) follows entry order.
-"""
+"""Tests for the domain-agnostic flat field-table core."""
 from __future__ import annotations
 
 from typing import Any
@@ -13,11 +7,6 @@ import pytest
 
 from garmin_cli.metrics import FieldEntry, FieldTable
 from garmin_cli.metrics.field_table import project_row, resolve_field
-
-
-# ---------------------------------------------------------------------------
-# FieldEntry / resolve_field
-# ---------------------------------------------------------------------------
 
 
 class TestResolveField:
@@ -68,11 +57,6 @@ class TestResolveField:
     def test_zero_is_not_treated_as_absent(self) -> None:
         entry = FieldEntry("k", (("a",), ("b",)), lambda v: v * 2)
         assert resolve_field(entry, {"a": 0, "b": 99}) == 0
-
-
-# ---------------------------------------------------------------------------
-# project_row / FieldTable projection
-# ---------------------------------------------------------------------------
 
 
 class TestProjectRow:

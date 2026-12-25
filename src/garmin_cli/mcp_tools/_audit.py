@@ -137,12 +137,10 @@ def _plan_outcome(result: dict[str, Any]) -> WriteOutcome:
 
 
 class _WriteAudit:
-    """Records exactly one structured log event for a write-tool invocation.
+    """Records the structured log event for a write-tool invocation.
 
     Holds the invocation's invariant metadata as a base :class:`WriteLogEvent`;
-    each terminal helper emits that base with the outcome (and any per-outcome
-    field) filled in via the caller-supplied ``emit`` function. A single
-    ``_done`` guard ensures one and only one log line per invocation.
+    each terminal helper emits that base with the outcome filled in.
     """
 
     def __init__(self, base: WriteLogEvent, emit: EmitWriteLog) -> None:
@@ -188,13 +186,9 @@ class _WriteAudit:
 def _write_audit(base: WriteLogEvent, emit: EmitWriteLog) -> Iterator[_WriteAudit]:
     """Own the write-audit logging lifecycle for a single write tool.
 
-    Yields a :class:`_WriteAudit` for terminal outcomes (validation failure,
-    dry-run, success). If a :class:`GarminCliError` escapes the ``with`` body
-    and no event has been recorded yet, the classified ``failed-auth`` /
-    ``failed-upstream`` outcome is logged before the error is converted to the
-    caller-facing :class:`ToolError` (same translation as the read tools). A
-    local ``ToolError`` is logged as ``failed-validation`` and any other
-    exception as ``failed-upstream``; both are re-raised as is.
+    An exception escaping the ``with`` body is logged unless the body already
+    recorded an event. A :class:`GarminCliError` leaves as a :class:`ToolError`
+    (same translation as the read tools); anything else is re-raised as is.
     """
     audit = _WriteAudit(base, emit)
     try:

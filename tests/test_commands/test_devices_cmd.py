@@ -10,10 +10,6 @@ from click.testing import CliRunner
 from garmin_cli.cli import cli
 
 
-# ---------------------------------------------------------------------------
-# device list command
-# ---------------------------------------------------------------------------
-
 class TestDeviceListCommand:
 
     def test_device_group_registered_in_help(self) -> None:

@@ -13,7 +13,6 @@ from tests.e2e.conftest import (
 
 @pytest.fixture(scope="module")
 def activity_id(request, cli_runner, rate_limiter, garth_session):
-    """Fetch the first activity ID for use in tests requiring an ID."""
     if not request.config.getoption("--e2e", default=False):
         return None
     return fetch_first_resource_id(cli_runner, rate_limiter, "activity")
@@ -55,7 +54,6 @@ def test_get_multisport_activity(run_cli, rate_limiter, cli_runner, garth_sessio
     """Fetch a multisport activity and verify child activities are returned."""
     from tests.e2e.conftest import _invoke_cli_json
 
-    # Search for a multisport activity in recent history
     result, parsed = _invoke_cli_json(
         cli_runner, rate_limiter,
         ["activity", "list", "--limit", "50", "--type", "multi_sport"],
@@ -71,7 +69,6 @@ def test_get_multisport_activity(run_cli, rate_limiter, cli_runner, garth_sessio
     assert_exit_ok(result)
     assert_envelope_ok(parsed)
 
-    # The parent row should exist
     assert parsed["count"] >= 1
     parent = parsed["data"][0]
     assert parent["id"] == ms_id
@@ -87,7 +84,6 @@ def test_get_multisport_activity(run_cli, rate_limiter, cli_runner, garth_sessio
 
 @pytest.mark.e2e
 def test_list_activities_with_date_range(run_cli):
-    """List activities filtered by a date range."""
     result, parsed = run_cli([
         "activity", "list", "--limit", "5",
         "--from", "2026-03-01", "--to", "2026-03-31",
@@ -105,7 +101,6 @@ def test_list_activities_with_date_range(run_cli):
 
 @pytest.mark.e2e
 def test_list_activities_with_days(run_cli):
-    """List activities filtered by --days."""
     result, parsed = run_cli(["activity", "list", "--limit", "5", "--days", "30"])
     assert_exit_ok(result)
     assert_envelope_ok(parsed)
@@ -241,7 +236,6 @@ def test_activity_detail_metrics_subcommand(run_cli, activity_id):
     )
     assert row_keys == set(available), "unfiltered row keys must match the descriptor schema"
 
-    # Filtered: request a single key and confirm rows carry only that column.
     wanted = available[0]
     filtered_result, filtered_parsed = run_cli(
         ["activity", "detail-metrics", str(activity_id), "--metric", wanted]

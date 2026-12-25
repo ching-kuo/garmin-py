@@ -24,10 +24,7 @@ if "mix_stderr" not in inspect.signature(CliRunner.__init__).parameters:
     CliRunner.__init__ = _compat_cli_runner_init
 
 
-# ---------------------------------------------------------------------------
 # E2E skip gating (registered at root so --e2e works from any collection path)
-# ---------------------------------------------------------------------------
-
 def pytest_addoption(parser):
     parser.addoption(
         "--e2e",
@@ -92,10 +89,6 @@ def _reset_personal_api(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
         monkeypatch.delenv(personal_api.API_KEY_ENV, raising=False)
 
 
-# ---------------------------------------------------------------------------
-# Garth mock
-# ---------------------------------------------------------------------------
-
 @pytest.fixture()
 def mock_garth(mocker: Any) -> MagicMock:
     """Patch the entire garth module with a MagicMock."""
@@ -103,10 +96,6 @@ def mock_garth(mocker: Any) -> MagicMock:
     mocker.patch.dict("sys.modules", {"garth": mock})
     return mock
 
-
-# ---------------------------------------------------------------------------
-# Sample API payloads (raw, as returned by garth / Garmin Connect)
-# ---------------------------------------------------------------------------
 
 @pytest.fixture()
 def sample_sleep_raw() -> dict:

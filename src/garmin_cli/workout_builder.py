@@ -58,12 +58,7 @@ def _compute_estimated_metrics(steps: list[dict]) -> dict:
 
 
 def _build_target(target: dict | None) -> tuple[dict, dict]:
-    """Build (targetType_dict, extra_fields_dict) from a target spec.
-
-    Returns a tuple of:
-        - targetType dict (workoutTargetTypeId, workoutTargetTypeKey)
-        - extra fields to merge into the step (e.g. zoneNumber, targetValueOne/Two)
-    """
+    """Build (targetType_dict, extra_fields_dict) from a target spec."""
     target = target or {}
     target_type_key = target.get("type", "no.target")
     custom_range = is_custom_range(target)
@@ -91,7 +86,6 @@ def _build_target(target: dict | None) -> tuple[dict, dict]:
 
 
 def _build_step(step: dict, order: int) -> dict:
-    """Build a single Garmin step dict from a simplified step dict."""
     step_type_key = step["type"]
 
     if step_type_key == "repeat":
@@ -188,7 +182,6 @@ def _assign_step_order(steps: list[dict]) -> None:
 
 
 def _build_segments(steps: list[dict], sport_type: dict) -> list[dict]:
-    """Build workoutSegments list from simplified steps and a sport_type dict."""
     workout_steps = [
         _build_step(step, i + 1) for i, step in enumerate(steps)
     ]
@@ -251,14 +244,12 @@ def merge_workout_payload(existing: dict, user_input: dict) -> tuple[dict, list[
     merged = copy.deepcopy(existing)
     warnings: list[str] = []
 
-    # Detect and warn about read-only fields in user_input
     for field in READ_ONLY_FIELDS:
         if field in user_input:
             warnings.append(
                 f"Field '{field}' is read-only and cannot be modified; existing value preserved."
             )
 
-    # Apply user changes (mapped to Garmin API field names)
     if "name" in user_input:
         merged["workoutName"] = user_input["name"]
 

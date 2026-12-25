@@ -89,9 +89,6 @@ class TestMcpActivityDownload:
     def test_disk_write_failure_is_audited_tool_error(
         self, mocker: Any, tmp_path: Path
     ) -> None:
-        # A post-validation disk failure (target raced into a directory) must
-        # still emit exactly one audit event and surface as ToolError, not a
-        # raw OSError.
         mocker.patch(f"{_MODULE}.ensure_authenticated")
         mocker.patch(f"{_MODULE}.download_activity", return_value=b"FITDATA")
         log = mocker.patch(f"{_MODULE}._emit_write_log")
@@ -483,7 +480,7 @@ class TestMcpActivityUpload:
         assert row == {"ok": True, "action": "uploaded", "status": "uploaded", "activity_id": 99}
         sent = _uploaded_copy(upload, f)
         assert seen == {"bytes": b"fit", "mode": 0o700}
-        assert not sent.exists()  # the private copy is always removed
+        assert not sent.exists()
         event = log.call_args.args[0]
         assert event.tool == "activity_upload"
         assert event.outcome == "success"

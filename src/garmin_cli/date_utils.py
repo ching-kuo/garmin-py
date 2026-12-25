@@ -74,7 +74,6 @@ def resolve_date_range(
     Raises:
         click.UsageError: On conflicting or invalid arguments.
     """
-    # ── Conflict detection ────────────────────────────────────────────────
     if date_ is not None and (from_date is not None or to_date is not None):
         raise click.UsageError("Cannot use --date with --from/--to")
     if date_ is not None and days is not None:
@@ -90,7 +89,6 @@ def resolve_date_range(
     if (from_date is None) != (to_date is None):
         raise click.UsageError("--from and --to must be used together")
 
-    # ── Resolve range ─────────────────────────────────────────────────────
     if date_ is not None:
         return (date_, date_)
 

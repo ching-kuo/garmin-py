@@ -1,9 +1,4 @@
-"""Unit tests for the front-end-agnostic performance service layer.
-
-Exercises :func:`garmin_cli.services.performance.fetch_vo2max` directly with
-its endpoint/serializer imports patched to fakes, independent of the CLI and
-MCP front-ends (same style as tests/test_services/test_activities_service.py).
-"""
+"""Unit tests for the front-end-agnostic performance service layer."""
 from __future__ import annotations
 
 from datetime import date
@@ -15,8 +10,6 @@ from garmin_cli.services.performance import fetch_vo2max
 
 
 class _Recorder:
-    """Records which endpoint fetch_vo2max routed to."""
-
     def __init__(self) -> None:
         self.vo2max_calls: list[date] = []
         self.latest_calls: int = 0
@@ -67,7 +60,6 @@ def recorder(mocker: Any) -> _Recorder:
 
 
 class TestFetchVo2max:
-
     def test_explicit_date_routes_to_get_vo2max(self, recorder: _Recorder) -> None:
         result = fetch_vo2max(date(2026, 3, 11))
         assert recorder.vo2max_calls == [date(2026, 3, 11)]

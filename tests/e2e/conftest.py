@@ -155,7 +155,7 @@ def garth_session():
 
 @pytest.fixture()
 def run_cli(cli_runner, rate_limiter, garth_session):
-    # garth_session dependency ensures auth is validated before any CLI calls
+    # garth_session skips when no token file exists; it does not check that the session is valid.
     def _run_cli(args: list[str], extra_delay: float = 0.0):
         return _invoke_cli_json(
             cli_runner,

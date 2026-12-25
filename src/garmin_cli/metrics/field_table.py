@@ -1,18 +1,9 @@
 """Domain-agnostic declarative field tables for flat per-row serializers.
 
 This is the generalization of the activity :class:`~garmin_cli.metrics.registry.MetricEntry`
-pattern to domains whose rows are *flat* projections of a single wire dict
-(health, performance, devices). Those rows have no sport applicability and no
-``summaryDTO`` split, so they need a slimmer primitive than ``MetricEntry``:
-
-* :class:`FieldEntry` -- one output column: its ``key``, the precedence-ordered
-  ``source_paths`` to try on the wire item, and an optional ``converter``
-  applied only to a non-None resolved value (mirrors ``MetricEntry.formatter``).
-* :func:`project_row` -- resolve every entry against one wire item, producing a
-  row dict whose key set is exactly the table's keys (insertion order matches
-  declaration order, so JSON-envelope key order is preserved).
-* :class:`FieldTable` -- bundles the entries; its ``columns`` header order is
-  derived from them, so the two cannot drift.
+pattern to domains whose rows are *flat* projections of a single wire dict.
+Those rows have no sport applicability and no ``summaryDTO`` split, so they
+need a slimmer primitive than ``MetricEntry``.
 
 ``MetricEntry`` deliberately stays separate: it carries activity-only state
 (``sports``) and is resolved by the summaryDTO-aware
@@ -64,8 +55,7 @@ def project_row(
     """Project one wire ``item`` into a row dict over ``entries``.
 
     The resulting dict has exactly one key per entry, inserted in declaration
-    order so that JSON-envelope key ordering matches the legacy hand-written
-    serializers byte-for-byte.
+    order, which is the published JSON-envelope key order.
     """
     return {entry.key: resolve_field(entry, item) for entry in entries}
 

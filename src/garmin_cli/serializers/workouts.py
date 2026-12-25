@@ -92,10 +92,7 @@ def serialize_calendar_workout(raw: Any) -> list[dict[str, Any]]:
     items = raw.get("calendarItems") if isinstance(raw, dict) else None
     dict_items = [item for item in items or [] if isinstance(item, dict)]
     rows = _CALENDAR_WORKOUT_TABLE.project_all(dict_items)
-    # Live calendar items carry the schedule id in ``id`` (verified against
-    # the live API on 2026-07-27; ``workoutScheduleId`` is absent there and
-    # only appears in schedule-write responses). ``id`` on activity, weight or
-    # nap rows is not a schedule id; the calendar merge uses the same rule.
+    # Live calendar items have no ``workoutScheduleId`` (verified 2026-07-27); see calendar_schedule_id.
     for item, row in zip(dict_items, rows, strict=True):
         row["workout_schedule_id"] = calendar_schedule_id(item)
     return rows
@@ -337,7 +334,7 @@ def _write_projection(
 
 
 def _legacy_flat_step(step: dict[str, Any]) -> dict[str, Any]:
-    """Project the pre-Release-A flat step shape for compatibility."""
+    """Project the flat ``steps`` row shape kept for compatibility (documented in SKILL.md)."""
     raw = step.get("raw")
     raw_step = raw if isinstance(raw, dict) else {}
     return {

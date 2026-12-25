@@ -16,7 +16,7 @@ from garmin_cli.output import echo_json, make_error_envelope
 
 _GLOBAL_OPTIONS_WITH_VALUES = frozenset({"--format", "--garmin-home"})
 
-# Subcommand groups load on first use so `garmin --version` / `--help` never
+# Subcommand groups load on first use so `garmin-cli --version` / `--help` never
 # pay for the Garmin backend import chain (garminconnect -> requests ->
 # curl_cffi). Each entry maps a command name to (module, attribute, help);
 # the help text must mirror the command's docstring — tests/test_cli_lazy.py

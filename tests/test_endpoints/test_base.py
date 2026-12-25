@@ -135,10 +135,6 @@ class TestFailureKind:
             assert failure_kind(exc) == "other"
 
 
-# ---------------------------------------------------------------------------
-# extract_status_code
-# ---------------------------------------------------------------------------
-
 class TestStatusCode:
 
     def test_returns_none_for_plain_exception(self) -> None:
@@ -207,11 +203,6 @@ class TestStatusCode:
         except Exception as outer:
             assert extract_status_code(outer) == 429
 
-
-
-# ---------------------------------------------------------------------------
-# _resolve_daily_call_delay
-# ---------------------------------------------------------------------------
 
 class TestMakeRequestAuthErrors:
     """Read paths must map 401/403 to AUTH_FAILED like the write path does."""
@@ -387,10 +378,6 @@ class TestResolveDailyCallDelay:
         assert second == 2.5
 
 
-# ---------------------------------------------------------------------------
-# _resolve_retry_delays
-# ---------------------------------------------------------------------------
-
 class TestResolveRetryDelays:
 
     def test_default_when_env_unset(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -443,10 +430,6 @@ class TestResolveRetryDelays:
         mock_sleep.assert_called_once_with(0.1)
 
 
-# ---------------------------------------------------------------------------
-# _resolve_fetch_concurrency
-# ---------------------------------------------------------------------------
-
 class TestResolveFetchConcurrency:
 
     def test_default_when_env_unset(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -468,10 +451,6 @@ class TestResolveFetchConcurrency:
         monkeypatch.setenv("GARMIN_CLI_FETCH_CONCURRENCY", raw)
         assert _resolve_fetch_concurrency() == 4
 
-
-# ---------------------------------------------------------------------------
-# _collect_daily_range
-# ---------------------------------------------------------------------------
 
 class TestCollectDailyRange:
 
@@ -526,8 +505,7 @@ class TestCollectDailyRange:
         assert exc_info.value.error == "boom"
 
     def test_sleeps_between_submissions(self, mocker: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The rate-limit delay applies between task submissions: n days ->
-        n-1 sleeps of the configured delay, same ceiling as the old serial loop."""
+        """n days -> n-1 sleeps of the configured delay."""
         monkeypatch.delenv("GARMIN_CLI_DAILY_CALL_DELAY", raising=False)
         mock_sleep = mocker.patch("garmin_cli.endpoints._base.time.sleep")
         getter = MagicMock(return_value={})

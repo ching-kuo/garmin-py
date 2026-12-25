@@ -20,10 +20,6 @@ from garmin_cli.exceptions import GarminCliError
 from tests.helpers import make_http_error as _http_error
 
 
-# ---------------------------------------------------------------------------
-# Shared sample payloads
-# ---------------------------------------------------------------------------
-
 _SAMPLE_PAYLOAD: dict = {
     "workoutName": "Morning Run",
     "sportType": {"sportTypeId": 1, "sportTypeKey": "running"},
@@ -38,10 +34,6 @@ _SAMPLE_EXISTING: dict = {
     "workoutSegments": [],
 }
 
-
-# ---------------------------------------------------------------------------
-# create_workout
-# ---------------------------------------------------------------------------
 
 class TestCreateWorkout:
 
@@ -95,10 +87,6 @@ class TestCreateWorkout:
         assert mock_garth.create_workout.call_count == 2
 
 
-# ---------------------------------------------------------------------------
-# update_workout
-# ---------------------------------------------------------------------------
-
 class TestUpdateWorkout:
 
     def test_delegates_to_typed_upstream_helper(self, mocker: Any) -> None:
@@ -140,10 +128,6 @@ class TestUpdateWorkout:
         assert exc_info.value.error_code == "AUTH_FAILED"
 
 
-# ---------------------------------------------------------------------------
-# delete_workout
-# ---------------------------------------------------------------------------
-
 class TestDeleteWorkout:
 
     def test_calls_typed_delete_with_workout_id(self, mocker: Any) -> None:
@@ -179,10 +163,6 @@ class TestDeleteWorkout:
             delete_workout(99999)
         assert exc_info.value.error_code == "NOT_FOUND"
 
-
-# ---------------------------------------------------------------------------
-# schedule_workout
-# ---------------------------------------------------------------------------
 
 class TestScheduleWorkout:
 
@@ -247,10 +227,6 @@ class TestScheduleWorkout:
         result = schedule_workout(12345, date(2026, 4, 1))
         assert result is not None
 
-
-# ---------------------------------------------------------------------------
-# unschedule_workout
-# ---------------------------------------------------------------------------
 
 class TestUnscheduleWorkout:
 
@@ -338,10 +314,6 @@ class TestUnscheduleWorkout:
             unschedule_workout(99999)
         assert exc_info.value.error_code == "NOT_FOUND"
 
-
-# ---------------------------------------------------------------------------
-# send_workout_to_device
-# ---------------------------------------------------------------------------
 
 class TestSendWorkoutToDevice:
 

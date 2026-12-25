@@ -1,10 +1,4 @@
-"""Serializers for activity-domain Garmin Connect payloads.
-
-Covers the activity list/summary/detail surface (registry-driven union
-projection), lap and HR-zone breakdowns, metric descriptors, the capability
-manifest, multisport children, the activity-weather column constant, and
-lifecycle mutation (download/upload/delete) result rows.
-"""
+"""Serializers for activity-domain Garmin Connect payloads."""
 from __future__ import annotations
 
 import math
@@ -107,7 +101,6 @@ _PACE_SPORTS: frozenset[str] = frozenset({
 
 
 def _project_union_row(activity: dict[str, Any], summary: dict[str, Any]) -> dict[str, Any]:
-    """Project every UNION_COLUMNS key for one activity using the registry."""
     return {
         key: _resolve_metric(REGISTRY[key], activity, summary)
         for key in UNION_COLUMNS
@@ -125,7 +118,6 @@ def serialize_activity_detail(raw: Any) -> list[dict[str, Any]]:
     return [_project_union_row(a, s) for a, s in _iter_activity_pairs(raw)]
 
 
-# --- Activity weather -------------------------------------------------------
 # Garmin's /activity/{id}/weather payload uses ``temp`` / ``relativeHumidity``
 # / ``windDirection`` and nests the condition under ``weatherTypeDTO``. The
 # response carries no precipitation-probability or icon-code field and no unit
@@ -168,7 +160,6 @@ def serialize_activity_weather(raw: Any) -> list[dict[str, Any]]:
     ]
 
 
-# --- Activity laps ----------------------------------------------------------
 # Run/bike laps share a single shape unioning cycling power + running dynamics;
 # non-applicable fields render as None. Pool-swim lengths use a swim-specific
 # shape; OWS laps fall through to run/bike.
@@ -356,9 +347,7 @@ def columns_for_lap(profile: SportProfile) -> tuple[str, ...]:
     """Return the column order to render lap rows for the given sport profile."""
     if _is_swim_profile(profile):
         return COLUMNS_ACTIVITY_LAPS_SWIM
-    # Sport-aware cycling vs running narrowing — non-applicable columns omit
-    # for cleaner table rendering. JSON/CSV consumers should use the run/bike
-    # union shape for stable parsing.
+    # CSV and tables get these narrowed columns; JSON rows keep the full run/bike shape.
     type_keys = profile.type_keys
     if type_keys & CYCLING_TYPE_KEYS:
         return COLUMNS_ACTIVITY_LAPS_CYCLING
@@ -366,8 +355,6 @@ def columns_for_lap(profile: SportProfile) -> tuple[str, ...]:
         return COLUMNS_ACTIVITY_LAPS_RUNNING
     return COLUMNS_ACTIVITY_LAPS_RUN_BIKE
 
-
-# --- Activity HR zones ------------------------------------------------------
 
 COLUMNS_ACTIVITY_HR_ZONES: tuple[str, ...] = (
     "zone",
@@ -409,8 +396,6 @@ def serialize_activity_hr_zones(zones: Any) -> list[dict[str, Any]]:
     rows.sort(key=lambda row: (row.get("zone") if row.get("zone") is not None else 999))  # type: ignore[arg-type,return-value]
     return rows
 
-
-# --- Activity metric descriptors --------------------------------------------
 
 COLUMNS_METRICS_DESCRIPTORS: tuple[str, ...] = ("key", "unit", "metricsIndex")
 
@@ -471,8 +456,6 @@ def serialize_detail_metrics(details: Any, metrics: Any = None) -> list[dict[str
     return rows
 
 
-# --- Capability manifest ----------------------------------------------------
-
 MANIFEST_REASON_NOT_APPLICABLE = "not_applicable_to_sport"
 MANIFEST_REASON_ABSENT = "absent_in_response"
 
@@ -519,8 +502,6 @@ def manifest_summary_counts(manifest: list[dict[str, Any]]) -> tuple[int, int]:
     return not_applicable, absent
 
 
-# --- Activity lifecycle (download / upload / delete) ------------------------
-
 COLUMNS_ACTIVITY_DOWNLOAD: tuple[str, ...] = ("id", "format", "path", "size_bytes")
 COLUMNS_ACTIVITY_UPLOAD: tuple[str, ...] = ("file", "status", "activity_id")
 COLUMNS_ACTIVITY_DELETE: tuple[str, ...] = ("id", "status")
@@ -553,7 +534,7 @@ def serialize_activity_upload(
     status = "uploaded"
 
     if isinstance(raw_response, dict):
-        # Shape 1: {detailedImportResult: {successes: [...], failures: [...]}}
+        # {detailedImportResult: {successes: [...], failures: [...]}}
         detailed = raw_response.get("detailedImportResult")
         if isinstance(detailed, dict):
             successes = detailed.get("successes") or []
@@ -562,10 +543,8 @@ def serialize_activity_upload(
                 activity_id = successes[0].get("internalId")
             elif failures:
                 status = "rejected"
-        # Shape 2: bare activityId key
         if activity_id is None and status != "rejected":
             activity_id = raw_response.get("activityId") or raw_response.get("activity_id")
-        # Honour explicit status from upstream
         upstream_status = raw_response.get("status")
         if upstream_status:
             status = str(upstream_status)

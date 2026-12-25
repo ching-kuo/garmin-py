@@ -1,4 +1,4 @@
-"""Device / login / report_snapshot / serializer MCP tool tests (moved from test_mcp_server.py; assertions unchanged)."""
+"""Device / login / report_snapshot / serializer MCP tool tests."""
 from __future__ import annotations
 
 import threading
@@ -22,9 +22,6 @@ from tests.test_mcp_tools.support import _call, _config  # noqa: E402
 
 
 class TestDeviceEndpoints:
-    """Verify device endpoint helpers call Garmin APIs correctly."""
-
-
     def test_get_devices(self, mocker: Any) -> None:
         mock_request = mocker.patch(
             "garmin_cli.endpoints.devices._request",
@@ -49,8 +46,6 @@ class TestDeviceEndpoints:
 
 
 class TestNewSerializers:
-    """Verify serializers for new MCP tool payloads."""
-
     def test_serialize_daily_summary(self) -> None:
         result = garmin_serializers.serialize_daily_summary(
             {

@@ -312,8 +312,6 @@ def compare_activity_targets(
             "data_quality": [{"reason": "no_supported_targets"}],
         }
 
-    # A running workout's power zones do not describe a ride, and vice versa;
-    # a workout sport without a power zone table cannot resolve a zone number.
     workout_key = _power_zone_sport_key(workout.get("sport"))
     power_reason = (
         "power_zone_sport_unsupported"

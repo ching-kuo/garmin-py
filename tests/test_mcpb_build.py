@@ -1,4 +1,4 @@
-"""Tests for scripts/build_mcpb.py — the Claude Desktop bundle builder."""
+"""Tests for the Claude Desktop bundle: scripts/build_mcpb.py (builder) and mcpb/main.py (launcher)."""
 from __future__ import annotations
 
 import ast

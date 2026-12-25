@@ -1,14 +1,9 @@
 """Build the Claude Desktop bundle (dist/garmin-py-<version>.mcpb).
 
-A .mcpb file is a zip archive: manifest.json at the root plus the bootstrap
-server entry. The version is read from pyproject.toml and stamped into both
-files, so the bundle always installs the matching PyPI release. The
-minimum Python (``requires-python``) is stamped into main.py and the manifest's
-description; the manifest's ``compatibility.runtimes.python`` stays ">=3.8",
+Resolves the dependency pins from PyPI, so it needs network and pip in this
+interpreter. The manifest's ``compatibility.runtimes.python`` stays ">=3.8",
 the oldest Python main.py can start on to switch to a newer one, because
-Claude Desktop checks it against ``python3`` on PATH. The bundle also
-ships server/constraints.txt: exact pins for the runtime + mcp dependencies,
-resolved from PyPI at build time (needs network and pip in this interpreter).
+Claude Desktop checks it against ``python3`` on PATH.
 
 Usage: python scripts/build_mcpb.py [--out DIR]
 """

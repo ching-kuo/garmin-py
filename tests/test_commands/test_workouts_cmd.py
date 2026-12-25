@@ -11,10 +11,6 @@ from click.testing import CliRunner
 from garmin_cli.cli import cli
 
 
-# ---------------------------------------------------------------------------
-# workout list command
-# ---------------------------------------------------------------------------
-
 class TestWorkoutListCommand:
 
     def test_list_exit_code_0(self, mocker: Any) -> None:
@@ -77,7 +73,6 @@ class TestWorkoutListCommand:
 
     @pytest.mark.parametrize("limit_value", ["0", "-5", "101"])
     def test_list_invalid_limit_exit_1(self, mocker: Any, limit_value: str) -> None:
-        """Regression: --limit 0 or negative must be rejected before hitting the API."""
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mock_list = mocker.patch("garmin_cli.commands.workouts.list_workouts")
         runner = CliRunner(mix_stderr=False)
@@ -86,7 +81,6 @@ class TestWorkoutListCommand:
         mock_list.assert_not_called()
 
     def test_list_limit_zero_json_error_code(self, mocker: Any) -> None:
-        """Regression: --limit 0 with --json returns INVALID_INPUT error code."""
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["--json", "workout", "list", "--limit", "0"])
@@ -96,7 +90,6 @@ class TestWorkoutListCommand:
         assert parsed["error_code"] == "INVALID_INPUT"
 
     def test_list_limit_one_accepted(self, mocker: Any) -> None:
-        """Boundary: --limit 1 is valid and should proceed normally."""
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mocker.patch("garmin_cli.commands.workouts.list_workouts", return_value=[])
         runner = CliRunner(mix_stderr=False)
@@ -122,10 +115,6 @@ class TestWorkoutListCommand:
         assert result.exit_code == 0
         assert "Tempo Run" in result.output
 
-
-# ---------------------------------------------------------------------------
-# workout get command
-# ---------------------------------------------------------------------------
 
 class TestWorkoutGetCommand:
 
@@ -224,10 +213,6 @@ class TestWorkoutGetCommand:
         assert parsed["data"][0]["steps_summary"] == "warmup > interval > cooldown"
         assert len(parsed["data"][0]["steps"]) == 3
 
-
-# ---------------------------------------------------------------------------
-# workout calendar command
-# ---------------------------------------------------------------------------
 
 class TestWorkoutCalendarCommand:
 

@@ -1,16 +1,4 @@
-"""Regression tests for the connector data-gap fixes.
-
-Each test is grounded in the real ``/activity/{id}`` wire shape observed for a
-road-cycling activity whose top-level ``activityType`` is null and whose sport
-lives under ``activityTypeDTO`` (the condition that previously cascaded into
-null ``type`` and bogus ``not_applicable_to_sport`` flags). Covers:
-
-* sport-type fallback to ``activityTypeDTO`` (summary, detail, manifest),
-* cadence mapped from ``averageBikeCadence`` (summary + per-lap),
-* ``elapsed_time_min`` from ``elapsedDuration`` (total vs moving time),
-* per-lap ``start_time_gmt`` passthrough + derived ``start_time_local``,
-* weather remap from the real Garmin keys (``temp``/``relativeHumidity``/...).
-"""
+"""Activity serializer tests against payload shapes observed on the live Garmin API."""
 from __future__ import annotations
 
 import pytest
@@ -71,8 +59,6 @@ class TestSportTypeFallback:
 
 
 class TestCapabilityManifestCascade:
-    """A resolvable sport must not flag populated cycling metrics unavailable."""
-
     def test_cycling_metrics_not_flagged_not_applicable(self) -> None:
         projected = serialize_activity_detail(CYCLING_ACTIVITY)[0]
         manifest = serialize_capability_manifest(CYCLING_ACTIVITY, projected)
@@ -80,7 +66,6 @@ class TestCapabilityManifestCascade:
             e["field"] for e in manifest
             if e["reason"] == MANIFEST_REASON_NOT_APPLICABLE
         }
-        # Populated cycling metrics must be absent from the manifest entirely.
         for field in ("avg_power_w", "tss", "intensity_factor", "avg_cadence_rpm"):
             assert field not in not_applicable
         # Running-only metrics remain correctly flagged for a cycling activity.

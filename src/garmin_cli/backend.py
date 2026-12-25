@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 # which multiplied attempts (16 per failing read); keep _retry_loop the only layer.
 _UPSTREAM_RETRY_ATTEMPTS: int = 0
 
-# RLock so that the same thread can re-acquire (e.g. login -> _set_backend).
+# RLock so that the same thread can re-acquire (e.g. save -> _set_backend).
 _backend_lock: threading.RLock = threading.RLock()
 
 
@@ -336,7 +336,7 @@ def save(garth_home: str, client: Garmin) -> None:
 
 
 def connectapi(path: str, *, params: dict[str, Any] | None = None, **kwargs: Any) -> Any:
-    """GET *path* on the Garmin Connect API (the old ``garth.connectapi`` surface).
+    """GET *path* on the Garmin Connect API.
 
     In key-only mode the paths the Personal API serves go through it; any
     other path raises SessionRequiredError. Writes go through the typed

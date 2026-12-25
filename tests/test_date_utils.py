@@ -13,10 +13,6 @@ from garmin_cli.date_utils import resolve_date_range, today
 TODAY = date.today()
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 def _resolve(**kwargs: Any) -> tuple[date, date]:
     """Call resolve_date_range with sensible defaults for unspecified args."""
     defaults: dict[str, Any] = {
@@ -38,10 +34,6 @@ def _resolve(**kwargs: Any) -> tuple[date, date]:
     )
 
 
-# ---------------------------------------------------------------------------
-# No arguments — defaults
-# ---------------------------------------------------------------------------
-
 class TestResolveDefault:
 
     def test_no_args_returns_today_to_today(self) -> None:
@@ -55,10 +47,6 @@ class TestResolveDefault:
         assert end == TODAY
 
 
-# ---------------------------------------------------------------------------
-# --date flag
-# ---------------------------------------------------------------------------
-
 class TestResolveDate:
 
     def test_date_returns_single_day_range(self) -> None:
@@ -67,11 +55,6 @@ class TestResolveDate:
         assert start == d
         assert end == d
 
-
-
-# ---------------------------------------------------------------------------
-# --days flag
-# ---------------------------------------------------------------------------
 
 class TestResolveDays:
 
@@ -108,10 +91,6 @@ class TestResolveDays:
             _resolve(days=-1)
 
 
-# ---------------------------------------------------------------------------
-# --ahead flag
-# ---------------------------------------------------------------------------
-
 class TestResolveAhead:
 
     def test_ahead_1_returns_today_only(self) -> None:
@@ -141,10 +120,6 @@ class TestResolveAhead:
         with pytest.raises((click.UsageError, click.exceptions.BadParameter, ValueError)):
             _resolve(ahead=-5)
 
-
-# ---------------------------------------------------------------------------
-# --from / --to explicit range
-# ---------------------------------------------------------------------------
 
 class TestResolveFromTo:
 
@@ -186,10 +161,6 @@ class TestResolveFromTo:
         assert start == from_d
         assert end == to_d
 
-
-# ---------------------------------------------------------------------------
-# Conflict detection
-# ---------------------------------------------------------------------------
 
 class TestResolveDateConflicts:
 
@@ -236,12 +207,6 @@ class TestResolveDateConflicts:
     def test_ahead_exceeding_90_raises_usage_error(self) -> None:
         with pytest.raises(click.UsageError, match="90 days"):
             _resolve(ahead=91)
-
-
-# ---------------------------------------------------------------------------
-# Return type
-# ---------------------------------------------------------------------------
-
 
 
 class TestToday:

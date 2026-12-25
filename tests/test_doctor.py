@@ -517,9 +517,6 @@ def test_doctor_cli_missing_token_exits_one(tmp_path: Path) -> None:
     assert token["error_code"] == "AUTH_MISSING"
 
 
-# --- Personal API key ----------------------------------------------------------------
-
-
 def _key_only_rows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, fast: bool = False) -> dict[str, Any]:
     monkeypatch.setenv("GARMIN_API_KEY", "key-1")
     results = run_checks(CliConfig(garth_home=str(tmp_path / "no-home")), fast=fast)

@@ -101,7 +101,7 @@ def _ensure_install(venv_dir: Path) -> None:
     venv_dir.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(venv_dir.parent, 0o700)  # also tightens dirs made by older releases
     if os.name == "nt":
-        # ponytail: no inter-process install lock on Windows; a mid-install
+        # shortcut: no inter-process install lock on Windows; a mid-install
         # restart is repaired by the marker check on the next launch
         _install_if_missing(venv_dir)
         return
@@ -186,7 +186,6 @@ def main() -> int:
             "install the .mcpb it produces instead."
         )
         return 1
-    # Runs on any system Python so it can find a newer one or explain the requirement.
     minimum = tuple(int(part) for part in MIN_PYTHON.split("."))
     if sys.version_info < minimum:
         candidates = [] if os.environ.get(_REEXEC_ENV) else _python_candidates(minimum)

@@ -327,9 +327,6 @@ def test_served_paths(path: str, served: bool) -> None:
     assert personal_api.serves(path) is served
 
 
-# --- key-only routing and mode switches -------------------------------------------------
-
-
 class _FakeGarmin:
     """A login-session client whose session can be made valid or rejected."""
 

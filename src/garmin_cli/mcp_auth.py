@@ -11,16 +11,10 @@ from garmin_cli.bearer_token import validate_bearer_token
 class StaticBearerTokenVerifier:
     """Verify a single configured bearer token using constant-time comparison.
 
-    Implements the MCP SDK's :class:`TokenVerifier` protocol. The MCP SDK
-    extracts ``Authorization: Bearer <token>`` headers and delegates the
-    verification to :meth:`verify_token`. The constant-time compare here is
-    the only protection against timing attacks -- the SDK does not perform
-    it itself.
-
-    The token is required at construction time. Empty, whitespace-only, or
-    shorter-than-32-character values raise :class:`ValueError` immediately so
-    any caller (CLI startup, tests, future programmatic embeds) trips the
-    same gate.
+    Implements the MCP SDK's :class:`TokenVerifier` protocol. The constant-time
+    compare here is the only protection against timing attacks -- the SDK does
+    not perform it itself. An invalid token raises :class:`ValueError` at
+    construction (see :func:`validate_bearer_token`).
     """
 
     _CLIENT_ID = "garmin-cli-mcp"

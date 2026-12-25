@@ -48,7 +48,7 @@ def get_hill_score_range(start: date, end: date) -> list[Any]:
     return _collect_daily_range(get_hill_score, start, end)
 
 
-# --- Performance trends (paths/params verified live 2026-11-09) -------------
+# Performance trends (paths/params verified live 2026-11-09)
 
 # Sports each trend endpoint accepts. The power curve rejects running with a
 # 400 ("Supported types are: cycling and rowing").

@@ -2,13 +2,7 @@
 
 This package re-exports the serializers and ``COLUMNS_*`` constants callers
 import as ``from garmin_cli.serializers import ...``. Implementations live in
-domain modules mirroring
-``garmin_cli.endpoints`` (:mod:`~garmin_cli.serializers.health`,
-:mod:`~garmin_cli.serializers.activities`,
-:mod:`~garmin_cli.serializers.workouts`,
-:mod:`~garmin_cli.serializers.performance`,
-:mod:`~garmin_cli.serializers.devices`) with shared private helpers in
-:mod:`~garmin_cli.serializers._common`.
+the sibling domain modules.
 """
 from __future__ import annotations
 
@@ -104,11 +98,8 @@ from garmin_cli.serializers.workouts import (
 )
 
 __all__ = (
-    # --- Cross-domain helpers (_common) ---
     "select_latest_dated_rows",
-    # --- Re-export from metrics ---
     "columns_for_sport",
-    # --- Health domain ---
     "COLUMNS_SLEEP",
     "COLUMNS_HRV",
     "COLUMNS_WEIGHT",
@@ -133,7 +124,6 @@ __all__ = (
     "serialize_daily_summary",
     "serialize_steps",
     "serialize_intensity_minutes",
-    # --- Activities domain ---
     "COLUMNS_ACTIVITY_SUMMARY",
     "COLUMNS_ACTIVITY_DETAIL",
     "COLUMNS_ACTIVITY_WEATHER",
@@ -163,7 +153,6 @@ __all__ = (
     "serialize_activity_delete",
     "serialize_activity_rename",
     "serialize_activity_set_type",
-    # --- Workouts domain ---
     "COLUMNS_CALENDAR_WORKOUT",
     "COLUMNS_WORKOUT",
     "COLUMNS_WORKOUT_DETAIL",
@@ -172,7 +161,6 @@ __all__ = (
     "serialize_workout_summary",
     "serialize_workout_detail",
     "serialize_workout_mutate",
-    # --- Performance domain ---
     "COLUMNS_RACE_PREDICTIONS",
     "COLUMNS_PERSONAL_RECORDS",
     "COLUMNS_ENDURANCE_SCORE",
@@ -187,7 +175,6 @@ __all__ = (
     "serialize_thresholds",
     "serialize_vo2max",
     "serialize_zones",
-    # --- Devices domain ---
     "COLUMNS_DEVICE",
     "serialize_device",
 )

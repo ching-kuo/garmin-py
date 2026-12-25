@@ -1,17 +1,4 @@
-"""Serializers for health-domain Garmin Connect payloads.
-
-Most health rows are *flat* projections of one wire dict: ``date`` plus a
-handful of value columns, each resolved from one (or a precedence-ordered set
-of) wire key(s) with an optional unit converter. Those are declared once as a
-:class:`~garmin_cli.metrics.field_table.FieldTable` and projected generically,
-the health-domain analogue of the activity metric registry. The one serializer
-with genuinely structural input shaping, :func:`serialize_body_battery`,
-derives levels by indexing into a positional samples array rather than
-walking dict keys, so it keeps bespoke code on top of the shared converters.
-``serialize_sleep`` and ``serialize_hrv`` reshape their input
-(DTO unwrap / range-vs-single routing) but still project each row through a
-table so the output key order is declaration-driven.
-"""
+"""Serializers for health-domain Garmin Connect payloads."""
 from __future__ import annotations
 
 from typing import Any
@@ -27,10 +14,6 @@ from garmin_cli.serializers._common import (
 )
 
 COLUMNS_BODY_BATTERY = ("date", "start_level", "end_level", "max_level")
-
-
-# --- Declarative field tables ------------------------------------------------
-# Each COLUMNS_* constant is derived from its table's entry order.
 
 _SLEEP_TABLE = FieldTable(
     entries=(

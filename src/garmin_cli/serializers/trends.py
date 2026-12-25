@@ -85,7 +85,7 @@ def serialize_cycling_ability(raw: Any) -> list[dict[str, Any]]:
     by_date = raw.get("cyclingAbilitiesMap") if isinstance(raw, dict) else None
     if not isinstance(by_date, dict):
         return []
-    # The map key is the authoritative date; an item's own calendarDate wins.
+    # The map key fills in a missing calendarDate.
     items = [{"calendarDate": key, **by_date[key]} for key in sorted(by_date) if isinstance(by_date[key], dict)]
     return _CYCLING_ABILITY_TABLE.project_all(items)
 

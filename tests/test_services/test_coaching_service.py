@@ -20,9 +20,6 @@ def _daily_rows(field: str, as_of: date, values: list[int]) -> list[dict[str, ob
 
 class TestCoachSnapshotRequestBudget:
     def test_default_budget(self) -> None:
-        # Calendar costs three requests: the seven-date window can span two
-        # weekly pages, plus workoutScheduleByPeriod. Resting HR is one range
-        # request plus a possible current-day fill; stress is one range.
         assert coach_snapshot_request_budget(28) == 15
 
     @pytest.mark.parametrize(("baseline_days", "budget"), [(30, 15), (31, 17), (61, 17), (62, 19), (90, 19)])

@@ -38,16 +38,7 @@ def resolve_after_login[T](resolve: Callable[[], T], login: Callable[[], None]) 
 def date_range_options(*, include_ahead: bool = False, max_days: int = 90) -> Callable[[F], F]:
     """Decorator factory that stacks the standard date-range Click options.
 
-    Stacks (in declaration order, so Click presents them top-to-bottom):
-        --date    value_date   [%Y-%m-%d]  (default None)
-        --days    days         INTEGER     (no default → None)
-        --ahead   ahead        INTEGER     (no default → None)  — only when include_ahead=True
-        --from    date_from    [%Y-%m-%d]  (default None)
-        --to      date_to      [%Y-%m-%d]  (default None)
-
-    The decorated function must accept the corresponding keyword arguments:
-        value_date, days, [ahead,] date_from, date_to
-
+    The decorated function must accept value_date, days, [ahead,] date_from, date_to.
     *max_days* only sets the help text; pass the same cap to ``resolve_click_dates``.
     """
 

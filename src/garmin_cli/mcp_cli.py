@@ -1,4 +1,4 @@
-"""MCP server subcommand — transport plumbing extracted from cli.py."""
+"""The mcp-server command: transport options and bearer auth."""
 from __future__ import annotations
 
 import os
@@ -251,7 +251,6 @@ def mcp_server_cmd(
         ) from exc
     token_verifier = auth_settings = None
     if transport != "stdio":
-        # Normalized once so the bind and the auth decision use the same value.
         host = _normalize_bind_host(host)
         token_verifier, auth_settings = _resolve_mcp_auth(host, port)
     run_kwargs = _build_mcp_run_kwargs(

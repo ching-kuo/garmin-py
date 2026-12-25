@@ -13,11 +13,6 @@ from garmin_cli.metrics.registry import (
 from garmin_cli.serializers import COLUMNS_ACTIVITY_DETAIL, serialize_activity_detail
 
 
-# ---------------------------------------------------------------------------
-# MetricEntry shape
-# ---------------------------------------------------------------------------
-
-
 class TestMetricEntry:
 
     def test_entry_is_frozen(self) -> None:
@@ -37,11 +32,6 @@ class TestMetricEntry:
     def test_unknown_key_raises_keyerror(self) -> None:
         with pytest.raises(KeyError):
             REGISTRY["not_a_real_metric"]
-
-
-# ---------------------------------------------------------------------------
-# resolve
-# ---------------------------------------------------------------------------
 
 
 class TestResolve:

@@ -347,10 +347,7 @@ def run_checks(
     include_mcp_extra: bool = True,
     read_only: bool | None = None,
 ) -> list[CheckResult]:
-    """Run all requested checks, capturing every unexpected failure.
-
-    ``read_only`` is passed to :func:`check_write_surface`.
-    """
+    """Run all requested checks, capturing every unexpected failure."""
     results: list[CheckResult] = []
     for check in _CHECKS:
         if check is check_mcp_extra and not include_mcp_extra:

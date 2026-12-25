@@ -245,8 +245,6 @@ def get_calendar_range_counted(start: date, end: date, *, strict: bool = False) 
         elif current == end:
             break
         else:
-            # Unknown coverage: a week holds 7 days, so +7 cannot skip one; end's
-            # own page is read last.
             current += timedelta(days=min(7, (end - current).days))
 
     on_calendar = {schedule_id for item in all_items if (schedule_id := calendar_schedule_id(item)) is not None}

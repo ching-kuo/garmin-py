@@ -1,4 +1,4 @@
-"""Performance MCP tool tests (moved from test_mcp_server.py; assertions unchanged)."""
+"""Performance MCP tool tests."""
 from __future__ import annotations
 
 from datetime import date
@@ -19,9 +19,6 @@ from tests.test_mcp_tools.support import _call, _config  # noqa: E402
 
 
 class TestMetricsEndpoints:
-    """Verify metrics endpoint helpers call Garmin APIs correctly."""
-
-
     def test_get_race_predictions(self, mocker: Any) -> None:
         # The bare /metrics-service/metrics/racepredictions path 404s; the
         # typed get_race_predictions method scopes the same endpoint under

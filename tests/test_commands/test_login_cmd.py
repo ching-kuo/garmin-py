@@ -25,10 +25,6 @@ def _interactive_terminal(mocker: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
 def _run_login(
     args: list[str],
     mocker: Any,
@@ -37,7 +33,6 @@ def _run_login(
     input: str | None = None,
     tmp_path: Path | None = None,
 ) -> Any:
-    """Invoke the login command with a mocked garth module."""
     mock_garth = MagicMock()
     if garth_side_effect is not None:
         mock_garth.login.side_effect = garth_side_effect
@@ -54,11 +49,6 @@ def _run_login(
     result = runner.invoke(cli, full_args, catch_exceptions=False, **extra)
     return result, mock_garth
 
-
-
-# ---------------------------------------------------------------------------
-# garmin-cli login — prompts and success path
-# ---------------------------------------------------------------------------
 
 class TestLoginCommand:
 
@@ -160,7 +150,6 @@ class TestLoginCommand:
     def test_login_accepts_email_and_password_as_options(
         self, mocker: Any, tmp_path: Path
     ) -> None:
-        """--email and --password options bypass the prompts."""
         mock_garth = MagicMock()
         mocker.patch("garmin_cli.commands.login.garth", mock_garth)
         garth_dir = str(tmp_path / "garth")
@@ -245,10 +234,6 @@ class TestLoginCommand:
         assert parsed["error_code"] == "AUTH_FAILED"
         mock_garth.save.assert_not_called()
 
-
-# ---------------------------------------------------------------------------
-# garmin-cli login — failure paths
-# ---------------------------------------------------------------------------
 
 class TestInteractiveMfa:
 
@@ -365,7 +350,6 @@ class TestLoginCommandFailure:
             input="user@example.com\nwrongpassword\n",
             catch_exceptions=False,
         )
-        # Error message should be non-empty (check combined output)
         combined = result.output + (result.stderr if hasattr(result, "stderr") and result.stderr else "")
         assert combined.strip() != ""
 
@@ -433,10 +417,6 @@ class TestLoginCommandFailure:
         )
         assert json.loads(result.output)["command"] == "login"
 
-
-# ---------------------------------------------------------------------------
-# garmin-cli login status — session present
-# ---------------------------------------------------------------------------
 
 class TestLoginStatusLoggedIn:
 
@@ -553,7 +533,6 @@ class TestLoginStatusLoggedIn:
             catch_exceptions=False,
         )
         parsed = json.loads(result.output)
-        # data should contain an authenticated field
         data = parsed.get("data", [])
         assert len(data) > 0
         assert "authenticated" in data[0]
@@ -602,10 +581,6 @@ class TestLoginStatusLoggedIn:
         assert result.exit_code == 1
         assert json.loads(result.output)["error_code"] == code
 
-
-# ---------------------------------------------------------------------------
-# garmin-cli login status — no session
-# ---------------------------------------------------------------------------
 
 class TestLoginStatusNotLoggedIn:
 

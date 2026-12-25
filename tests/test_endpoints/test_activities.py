@@ -1,4 +1,4 @@
-"""Tests for garmin_cli.endpoints.activities — list_activities, get_activity, get_activity_weather, multisport."""
+"""Tests for garmin_cli.endpoints.activities."""
 from __future__ import annotations
 
 import threading
@@ -29,10 +29,6 @@ from garmin_cli.endpoints.activities import (
 from garmin_cli.exceptions import GarminCliError
 from tests.helpers import make_http_error as _http_error
 
-
-# ---------------------------------------------------------------------------
-# list_activities
-# ---------------------------------------------------------------------------
 
 class TestListActivities:
 
@@ -101,10 +97,6 @@ class TestListActivities:
         assert "endDate" not in params
 
 
-# ---------------------------------------------------------------------------
-# get_activity
-# ---------------------------------------------------------------------------
-
 class TestGetActivity:
 
     def test_returns_dict(self, mocker: Any, sample_activity_raw: Any) -> None:
@@ -134,10 +126,6 @@ class TestGetActivity:
         assert "12345678" in call_str
 
 
-# ---------------------------------------------------------------------------
-# get_activity_weather
-# ---------------------------------------------------------------------------
-
 class TestGetActivityWeather:
 
     def test_returns_weather_data(self, mocker: Any, sample_activity_weather_raw: Any) -> None:
@@ -158,10 +146,6 @@ class TestGetActivityWeather:
         assert exc_info.value.error_code == "NOT_FOUND"
 
 
-# ---------------------------------------------------------------------------
-# get_activity_splits
-# ---------------------------------------------------------------------------
-
 class TestGetActivitySplits:
 
     def test_returns_splits_data(self, mocker: Any) -> None:
@@ -181,11 +165,6 @@ class TestGetActivitySplits:
         assert result == {}
 
 
-# ---------------------------------------------------------------------------
-# get_activity_typed_splits (U6) — typed backend-adapter method, not raw URL
-# ---------------------------------------------------------------------------
-
-
 class TestGetActivityTypedSplits:
 
     def test_invokes_typed_method_not_raw_url(self, mocker: Any) -> None:
@@ -195,7 +174,6 @@ class TestGetActivityTypedSplits:
 
         result = get_activity_typed_splits("12345")
 
-        # binding: the typed method is called, not connectapi/raw URL
         mock_garth.get_activity_typed_splits.assert_called_once_with(12345)
         mock_garth.connectapi.assert_not_called()
         assert result == {"lengthDTOs": []}
@@ -251,11 +229,6 @@ class TestGetActivityTypedSplits:
         with pytest.raises(GarminCliError) as exc_info:
             get_activity_typed_splits(99999999)
         assert exc_info.value.error_code == "NOT_FOUND"
-
-
-# ---------------------------------------------------------------------------
-# get_activity_hr_in_timezones (U9) — typed backend-adapter method
-# ---------------------------------------------------------------------------
 
 
 class TestGetActivityHrInTimezones:
@@ -324,11 +297,6 @@ class TestGetActivityHrInTimezones:
         assert exc_info.value.error_code == "INVALID_INPUT"
 
 
-# ---------------------------------------------------------------------------
-# get_activity_details (U12) — typed backend-adapter method
-# ---------------------------------------------------------------------------
-
-
 class TestGetActivityDetails:
 
     def test_invokes_typed_method(self, mocker: Any) -> None:
@@ -368,10 +336,6 @@ class TestGetActivityDetails:
         assert exc_info.value.error_code == "INVALID_INPUT"
 
 
-# ---------------------------------------------------------------------------
-# is_multisport_parent
-# ---------------------------------------------------------------------------
-
 class TestIsMultisportParent:
 
     def test_detects_top_level_flag(self) -> None:
@@ -405,10 +369,6 @@ class TestIsMultisportParent:
     def test_false_for_empty(self) -> None:
         assert is_multisport_parent({}) is False
 
-
-# ---------------------------------------------------------------------------
-# get_multisport_children
-# ---------------------------------------------------------------------------
 
 class TestGetMultisportChildren:
 
@@ -520,11 +480,6 @@ class TestGetMultisportChildren:
         assert exc_info.value.error_code == "RATE_LIMITED"
 
 
-# ---------------------------------------------------------------------------
-# Activity lifecycle: download / upload / delete (typed backend methods)
-# ---------------------------------------------------------------------------
-
-
 class TestDownloadActivity:
 
     def test_returns_bytes_and_invokes_typed_method(self, mocker: Any) -> None:
@@ -536,7 +491,6 @@ class TestDownloadActivity:
 
         assert result == b"FITDATA"
         mock_garth.download_activity.assert_called_once()
-        # numeric id is validated/coerced; format enum is passed through
         args, _ = mock_garth.download_activity.call_args
         assert args[0] == 12345
 

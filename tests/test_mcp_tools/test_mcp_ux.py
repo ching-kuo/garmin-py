@@ -82,8 +82,7 @@ def test_tools_list_shrinks_by_at_least_twenty_five_percent() -> None:
         for t in tools
         if t.name in _BASELINE_TOOLS
     )
-    # The schema slimming reached 30%; later docstring/parameter growth may use
-    # the slack, but the baseline tools must stay at least 25% smaller.
+    # The slimming reached 30%; the 5 points of slack are for later docstring growth.
     assert size <= _TOOLS_LIST_CHARS_BEFORE * 0.75, size
     assert '"title"' not in json.dumps([t.input_schema for t in tools])
     assert '"title"' not in json.dumps([t.output_schema for t in tools])

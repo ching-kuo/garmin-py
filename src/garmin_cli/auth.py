@@ -26,8 +26,6 @@ from garmin_cli.token_store import ensure_secure_directory, expand_garmin_home, 
 
 logger = logging.getLogger(__name__)
 
-# --- Probe-TTL cache --------------------------------------------------------
-
 _DEFAULT_PROBE_TTL: float = 600.0
 
 _probe_cache_lock: threading.Lock = threading.Lock()
@@ -105,8 +103,6 @@ def _invalidate_probe_cache(garth_home: str | None = None) -> None:
             _cached_garth_home = None
 
 
-# --- Pending-MFA state ------------------------------------------------------
-
 # One pending login at a time: a new MFA challenge replaces any earlier one,
 # matching the single-account model of the rest of the backend.
 _pending_mfa_lock: threading.Lock = threading.Lock()
@@ -147,9 +143,10 @@ def _has_pending_mfa() -> bool:
 def complete_mfa_login(config: CliConfig, mfa_code: str) -> None:
     """Finish a login that :func:`ensure_authenticated` left pending on MFA.
 
-    Consumes the pending state either way: Garmin MFA challenges are
-    single-use, so a wrong code requires restarting the login (any
-    authenticated call re-triggers it and sends a fresh code).
+    A rejected code consumes the challenge (single-use), so the login must
+    restart: any authenticated call re-triggers it and sends a fresh code.
+    Failures before the code is submitted, and transient ones while submitting
+    it, keep the challenge; a failure to save the session afterwards does not.
 
     Raises:
         GarminCliError: INVALID_INPUT when no login is awaiting a code;
@@ -308,8 +305,9 @@ def ensure_authenticated(config: CliConfig) -> None:
     With no working session and no credentials but GARMIN_API_KEY set, enter
     key-only mode instead (see ``backend.connectapi``).
 
-    A probe-TTL cache hit returns with no disk or network I/O; the directory
-    security check waits for the next miss so hot MCP servers skip stat/chmod.
+    A probe-TTL cache hit makes no network call and only stats the token file;
+    the directory security check waits for the next miss so hot MCP servers
+    skip its chmod.
 
     Raises:
         GarminCliError: AUTH_MISSING with no session, no credentials and no key;
@@ -338,9 +336,8 @@ def ensure_authenticated(config: CliConfig) -> None:
         error = resume_error(exc)
         if error is not None:
             raise error from exc
-        # Session expired/missing/corrupt — fall through to login. Broad by
-        # design: garth/garminconnect exception shapes vary across versions, so
-        # any resume failure should re-auth rather than crash. Logged for triage.
+        # Missing, corrupt, rejected or unrecognised (upstream exception types
+        # vary by version): fall through to login.
         logger.debug("Garmin session resume failed, falling through to login: %s", exc)
     else:
         try:
@@ -378,10 +375,8 @@ def ensure_authenticated(config: CliConfig) -> None:
             garth_home
         ):
             return
-        # A challenge is already outstanding (possibly stashed by a concurrent
-        # call while we waited for the lock): re-raise instead of starting
-        # another login, which would send the user a fresh code and invalidate
-        # the one they are about to submit.
+        # Possibly stashed by a concurrent call while we waited for the lock;
+        # another login would invalidate the code the user is about to submit.
         if _has_pending_mfa():
             raise GarminCliError(error=_MFA_REQUIRED_MESSAGE, error_code="MFA_REQUIRED")
         login_backoff.raise_if_backing_off(config)

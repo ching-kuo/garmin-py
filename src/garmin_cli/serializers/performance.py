@@ -1,14 +1,6 @@
 """Serializers for performance-domain Garmin Connect payloads.
 
-Covers lactate thresholds, VO2 max, HR/power zone tables, race predictions,
-and endurance/hill scores, plus their COLUMNS_* constants.
-
-The flat-row serializers (race predictions, endurance score, hill score,
-thresholds) are declared as
-:class:`~garmin_cli.metrics.field_table.FieldTable` instances -- each column's
-wire source(s) and converter live in one entry, and the published COLUMNS_*
-order is derived from the table's entries. Two
-serializers keep bespoke code because they are structural rather than flat:
+Two serializers keep bespoke code because they are structural rather than flat:
 :func:`serialize_vo2max` fans one wire item out into one row per sport sub-dict,
 and :func:`serialize_zones` turns per-sport zone floors into low/high rows.
 """
@@ -27,8 +19,6 @@ COLUMNS_ZONES = ("kind", "sport", "zone", "low", "high", "unit")
 
 _VO2MAX_NON_SPORT_KEYS: frozenset[str] = frozenset({"userId", "heatAltitudeAcclimation"})
 
-
-# --- Declarative field tables ------------------------------------------------
 
 _RACE_PREDICTIONS_TABLE = FieldTable(
     entries=(
@@ -139,11 +129,7 @@ _THRESHOLDS_TABLE = FieldTable(
 COLUMNS_THRESHOLDS = _THRESHOLDS_TABLE.columns
 
 
-# The displayName-scoped race-predictions endpoint returns one flat dict
-# with a fixed field per race distance (time5K, time10K, ...) rather than a
-# list of per-race objects. Each entry maps that field to the row shape the
-# table below already knows how to project (raceType/predictedTimeInSeconds/
-# distanceMeters), so the reshape stays entirely upstream of the table.
+# The displayName-scoped endpoint returns one flat dict with a field per race, not a list.
 _RACE_PREDICTION_FLAT_FIELDS: tuple[tuple[str, str, float], ...] = (
     ("time5K", "5K", 5000.0),
     ("time10K", "10K", 10000.0),
@@ -279,8 +265,7 @@ def serialize_zones(raw: Any) -> list[dict[str, Any]]:
 
 def serialize_thresholds(raw: Any) -> list[dict[str, Any]]:
     items = raw.get("thresholds", []) if isinstance(raw, dict) else []
-    # Legacy emitted an all-None row for non-dict items (``{}.get(...)``); map
-    # non-dicts to ``{}`` so row count and shape stay byte-identical.
+    # A non-dict item still yields an all-None row, so the row count matches the input.
     return [
         _THRESHOLDS_TABLE.project(item if isinstance(item, dict) else {})
         for item in items

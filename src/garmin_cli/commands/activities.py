@@ -171,8 +171,6 @@ def get_cmd(ctx: click.Context, activity_id: str, detail: bool, include_laps: bo
     if include_laps:
         laps_rows, laps_profile = fetch_laps_for_activity(raw, activity_id, children_raw)
 
-    # Capability manifest: only when --detail is set. Multisport parent
-    # envelopes union per-child manifests with leg_index attached.
     manifest: list[dict[str, Any]] = []
     if detail and not detail_csv:
         manifest = build_capability_manifest(raw, data, children_raw)

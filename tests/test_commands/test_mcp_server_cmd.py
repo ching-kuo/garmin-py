@@ -324,7 +324,6 @@ class TestMcpServerLoopbackDefault:
         fake_server.run.assert_called_once()
         call_kwargs = fake_server.run.call_args.kwargs
         assert call_kwargs["host"] == "127.0.0.1"
-        # Loopback default skips the auth wiring entirely.
         assert captured["kwargs"].get("token_verifier") is None
         assert captured["kwargs"].get("auth") is None
 
@@ -425,8 +424,8 @@ class TestMcpServerLoopbackDefault:
     def test_malformed_host_is_rejected(
         self, mocker: Any, monkeypatch: Any, host: str
     ) -> None:
-        # These used to normalize to "" -> treated as loopback, while the
-        # HTTP server bound every interface unauthenticated.
+        # If accepted, these could normalize to "" and pass as loopback while
+        # the HTTP server binds every interface unauthenticated.
         monkeypatch.delenv(BEARER_ENV, raising=False)
         fake_server, _ = _install_fake_mcp_module(mocker)
 
@@ -441,8 +440,6 @@ _SHORT = f"at least {MIN_BEARER_TOKEN_LENGTH}"
 
 
 class TestMcpServerTokenRefusals:
-    """Every invalid or missing-but-required token refuses to start."""
-
     @pytest.mark.parametrize(
         ("token", "host", "transport", "expected"),
         [
@@ -486,8 +483,6 @@ class TestMcpServerTokenRefusals:
 
 
 class TestMcpServerNonLoopbackAuth:
-    """Non-loopback HTTP binds wire the bearer verifier and auth settings."""
-
     def test_valid_token_wires_verifier_and_auth(
         self, mocker: Any, monkeypatch: Any
     ) -> None:
@@ -511,8 +506,6 @@ class TestMcpServerNonLoopbackAuth:
         auth_settings = captured["kwargs"]["auth"]
         assert isinstance(verifier, StaticBearerTokenVerifier)
         assert isinstance(auth_settings, AuthSettings)
-        # AuthSettings URLs reflect the actual bind host and a default port
-        # when no --port is supplied.
         assert "0.0.0.0" in str(auth_settings.issuer_url)
         assert "0.0.0.0" in str(auth_settings.resource_server_url)
         assert auth_settings.validate_token_resource is False
@@ -545,7 +538,6 @@ class TestMcpServerNonLoopbackAuth:
 def test_bearer_token_not_logged(
     mocker: Any, monkeypatch: Any, capsys: Any
 ) -> None:
-    """The canary bearer-token value must not appear in CLI output streams."""
     require_mcp()  # the real auth path is what could log the token
     canary = "secret-canary-abc123-do-not-log-0123456789"
     monkeypatch.setenv(BEARER_ENV, canary)

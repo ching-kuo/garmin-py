@@ -9,8 +9,6 @@ from garmin_cli.config import CliConfig, load_config
 
 
 class TestCliConfig:
-    """Unit tests for the CliConfig frozen dataclass."""
-
     def test_default_values(self) -> None:
         config = CliConfig()
         assert config.email is None
@@ -42,8 +40,6 @@ class TestCliConfig:
 
 
 class TestLoadConfig:
-    """Unit tests for load_config() reading from environment variables."""
-
     def test_load_config_reads_email_from_env(self, monkeypatch: Any) -> None:
         monkeypatch.setenv("GARMIN_EMAIL", "env@test.com")
         monkeypatch.delenv("GARMIN_PASSWORD", raising=False)

@@ -1,4 +1,4 @@
-"""Activity MCP tools (list, get, weather, laps, HR zones, metrics-describe)."""
+"""Activity read MCP tools."""
 from __future__ import annotations
 
 from typing import Any, cast

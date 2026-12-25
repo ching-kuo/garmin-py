@@ -114,7 +114,7 @@ def _envelope(
     cap: int | None = None,
     offset: int = 0,
 ) -> Envelope:
-    """Wrap rows, preserving the legacy shape unless paging is requested."""
+    """Wrap rows in an envelope; paging keys appear only when *cap* is given."""
     if cap is None:
         return {"count": len(rows), "rows": rows}
     total = len(rows)
@@ -190,8 +190,7 @@ def _error_text(exc: GarminCliError) -> str:
         retry_after_seconds=retry_after_seconds,
     )
     # MCP's ToolError is text-only in the bundled SDK. A JSON object in that
-    # text channel preserves a stable machine-readable contract while keeping
-    # the existing human-readable message available to older clients.
+    # text channel preserves a stable machine-readable contract.
     return json.dumps({
         "error_code": exc.error_code,
         "category": contract["category"],
@@ -208,9 +207,8 @@ def _handle_error(exc: GarminCliError) -> ToolError:
 def _authenticated[T](config: CliConfig, produce: Callable[[], T]) -> T:
     """Ensure auth, run ``produce``, and translate GarminCliError to ToolError.
 
-    Centralizes the ``ensure_authenticated(config)`` -> fetch -> ``except
-    GarminCliError: raise _handle_error(exc)`` pattern. ``produce`` runs inside
-    the same ``try`` so upstream Garmin errors are translated consistently.
+    ``produce`` runs inside the same ``try`` so upstream Garmin errors are
+    translated too.
     """
     try:
         ensure_authenticated(config)
@@ -226,9 +224,9 @@ def _run_tool(
 ) -> Envelope:
     """Auth, fetch, serialize, and envelope a read tool's rows.
 
-    Collapses the read tools' identical 4-step body. Input parsing/validation
-    stays in the tool (it must raise ``ToolError`` directly); ``serialize``
-    defaults to identity for endpoints already returning row dicts.
+    Input parsing/validation stays in the tool (it must raise ``ToolError``
+    directly); ``serialize`` defaults to identity for endpoints already
+    returning row dicts.
     """
     return _envelope(serialize(_authenticated(config, fetch)))
 
@@ -269,8 +267,7 @@ def _collect_report_sections(
     recorded as an empty list and noted in ``unavailable`` with a ``reason``
     (``not_found`` / ``requires_session`` / ``no_data``). Any other
     ``GarminCliError`` propagates (first in spec order wins, after pending
-    sections are cancelled and in-flight ones drained) so the caller's auth
-    wrapper converts it to a ``ToolError`` and the whole snapshot fails loudly.
+    sections are cancelled and in-flight ones drained).
     """
     sections: dict[str, list[dict[str, Any]]] = {}
     unavailable: list[dict[str, str]] = []

@@ -1,9 +1,4 @@
-"""Performance service helpers shared by the CLI and MCP front-ends.
-
-Owns the VO2 max "specific day vs latest" logic that was previously
-copy-pasted between :mod:`garmin_cli.commands.performance` and the MCP
-performance tool.
-"""
+"""Performance service helpers shared by the CLI and MCP front-ends."""
 from __future__ import annotations
 
 from datetime import date
