@@ -15,6 +15,7 @@ from garmin_cli.auth import complete_mfa_login, ensure_authenticated, probe_sess
 from garmin_cli.backend import PendingMFA
 from garmin_cli.config import CliConfig
 from garmin_cli.exceptions import GarminCliError
+from tests.helpers import AnnouncingLock
 from tests.helpers import make_http_error as _http_error
 
 
@@ -298,21 +299,29 @@ class TestMFALogin:
         garth_dir = tmp_path / "garth"
         garth_dir.mkdir(mode=0o700)
 
+        n_threads = 8
+        barrier = threading.Barrier(n_threads)
+
+        def resume(_home: str) -> None:
+            barrier.wait(5)
+            raise Exception("no session")
+
+        def login(*_args: Any, **_kwargs: Any) -> PendingMFA:
+            time.sleep(0.1)  # keep the challenge unstashed until every caller is past its resume
+            return _pending_mfa()
+
         mock_garth = MagicMock()
-        mock_garth.resume.side_effect = Exception("no session")
-        mock_garth.login.side_effect = lambda *a, **k: _pending_mfa()
+        mock_garth.resume.side_effect = resume
+        mock_garth.login.side_effect = login
         mocker.patch("garmin_cli.auth.garth", mock_garth)
 
         config = _make_config(
             garth_home=str(garth_dir), email="user@test.com", password="pass"
         )
-        n_threads = 8
-        barrier = threading.Barrier(n_threads)
         codes: list[str] = []
         codes_lock = threading.Lock()
 
         def worker() -> None:
-            barrier.wait()
             try:
                 ensure_authenticated(config)
             except GarminCliError as exc:
@@ -325,6 +334,7 @@ class TestMFALogin:
         for t in threads:
             t.join()
 
+        assert not barrier.broken  # every caller reached resume together
         assert codes == ["MFA_REQUIRED"] * n_threads
         mock_garth.login.assert_called_once()  # only one code sent to the user
 
@@ -604,7 +614,7 @@ class TestProbeTtlCache:
     def test_login_invalidates_cache(
         self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """After a fresh login the probe cache must be cleared."""
+        """A login to another home replaces the session, so the first home must re-probe."""
         monkeypatch.setenv("GARMIN_CLI_AUTH_PROBE_TTL", "600")
         garth_dir = tmp_path / "garth"
         garth_dir.mkdir(mode=0o700)
@@ -616,9 +626,13 @@ class TestProbeTtlCache:
         ensure_authenticated(config)
         assert mock_garth.resume.call_count == 1
 
-        # Manually call login invalidation to mirror login path.
-        auth_module._invalidate_probe_cache()
+        mock_garth.resume.side_effect = Exception("no session")
+        ensure_authenticated(
+            _make_config(garth_home=str(tmp_path / "other"), email="u@t.com", password="p")
+        )
+        mock_garth.login.assert_called_once()
 
+        mock_garth.resume.side_effect = None
         mock_garth.reset_mock()
         ensure_authenticated(config)
         assert mock_garth.resume.call_count == 1
@@ -771,4 +785,50 @@ class TestConcurrencySafety:
         for t in threads:
             t.join()
 
+        assert not errors
+
+    @pytest.mark.parametrize(
+        ("helper", "args", "cached_name"),
+        [
+            ("_record_probe_ok", (), "other"),
+            ("_probe_cache_hit", (600.0,), "garth"),
+            ("_invalidate_probe_cache", (), "garth"),
+        ],
+    )
+    def test_probe_cache_helpers_wait_for_the_lock(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        helper: str,
+        args: tuple[float, ...],
+        cached_name: str,
+    ) -> None:
+        """Every probe cache helper waits while another thread holds the lock."""
+        garth_home = str(tmp_path / "garth")
+        # Seeded so that any early write by the helper changes the state.
+        cached_home = str(tmp_path / cached_name)
+        entries = {garth_home: (0.0, None)}
+        monkeypatch.setattr(auth_module, "_cached_garth_home", cached_home)
+        monkeypatch.setattr(auth_module, "_last_probe_ok", dict(entries))
+        lock = auth_module._probe_cache_lock
+        announcing = AnnouncingLock(lock)
+        monkeypatch.setattr(auth_module, "_probe_cache_lock", announcing)
+        errors: list[Exception] = []
+
+        def _worker() -> None:
+            try:
+                getattr(auth_module, helper)(garth_home, *args)
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        worker = threading.Thread(target=_worker)
+        with lock:
+            worker.start()
+            assert announcing.requested.wait(5)
+            worker.join(0.1)
+            assert worker.is_alive()
+            assert auth_module._cached_garth_home == cached_home
+            assert auth_module._last_probe_ok == entries
+        worker.join(5)
+        assert not worker.is_alive()
         assert not errors

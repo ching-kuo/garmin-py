@@ -75,7 +75,6 @@ def _tools(server: Any) -> dict[str, Any]:
 
 def test_tools_list_shrinks_by_at_least_twenty_five_percent() -> None:
     tools = asyncio.run(create_mcp_server(_config()).list_tools())
-    assert len(_BASELINE_TOOLS) == 54
     assert _BASELINE_TOOLS <= {t.name for t in tools}
     size = sum(
         len(json.dumps(t.model_dump(mode="json", by_alias=True, exclude_none=True)))
@@ -145,7 +144,7 @@ def test_valid_workout_passes_the_schema_unchanged(mocker: Any) -> None:
     build = mocker.patch("garmin_cli.mcp_tools.workouts.build_garmin_payload", return_value={})
     _call(create_mcp_server(_config()), "workout_create", {"workout": _WORKOUT, "dry_run": True})
     assert build.call_args.args[0] == _WORKOUT
-    assert build.call_args.args[0]["steps"][0]["duration"]["value"] == 600  # still an int
+    assert isinstance(build.call_args.args[0]["steps"][0]["duration"]["value"], int)  # 600.0 == 600
 
 
 def test_update_tolerates_read_only_garmin_fields(mocker: Any) -> None:

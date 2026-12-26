@@ -300,39 +300,29 @@ def test_profile_snapshot_stays_within_six_request_budget(
             detail="valid",
         ),
     )
-    # get_all_thresholds owns three upstream calls; the other three patched
-    # functions each own one.
-    mocker.patch(
-        "garmin_cli.mcp_tools.resources.get_all_thresholds",
-        return_value={"thresholds": []},
+    activities = [
+        {
+            "activityId": 1,
+            "startTimeLocal": date.today().isoformat() + "T08:00:00",
+            "activityType": {"typeKey": "running"},
+            "duration": 3600,
+            "distance": 10000,
+            "activityTrainingLoad": 50,
+        },
+    ]
+    mocker.patch("garmin_cli.backend.profile_today", return_value=None)
+    connectapi = mocker.patch(
+        "garmin_cli.backend.connectapi",
+        side_effect=lambda path, **_kwargs: activities if "/activities/search/" in path else [],
     )
-    mocker.patch(
-        "garmin_cli.mcp_tools.resources.get_latest_vo2max",
-        return_value=[],
-    )
-    mocker.patch(
-        "garmin_cli.mcp_tools.resources.get_race_predictions",
-        return_value={},
-    )
-    mocker.patch(
-        "garmin_cli.mcp_tools.resources.list_activities",
-        return_value=[
-            {
-                "activityId": 1,
-                "startTimeLocal": date.today().isoformat() + "T08:00:00",
-                "activityType": {"typeKey": "running"},
-                "duration": 3600,
-                "distance": 10000,
-                "activityTrainingLoad": 50,
-            },
-        ],
-    )
+    predictions = mocker.patch("garmin_cli.backend.get_race_predictions", return_value={})
     server = create_mcp_server(_config())
 
     profile = _read(server, "garmin://athlete/profile")
 
     assert profile["auth_state"] == "authenticated"
-    assert profile["request_budget"] == 6
+    assert "unavailable" not in profile
+    assert connectapi.call_count + predictions.call_count == profile["request_budget"] == 6
     assert profile["data"]["load"]["last_7_days"]["activity_count"] == 1
 
 

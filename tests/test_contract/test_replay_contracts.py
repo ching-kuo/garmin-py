@@ -160,3 +160,4 @@ def test_mcp_workout_calendar_and_health_families_replay_offline(
     assert readiness["rows"][0]["score"] == 78
     assert readiness["rows"][0]["latest_score"] == 64
     assert status["count"] == 1
+    assert status["rows"][0]["acute_load"] == 640

@@ -7,9 +7,24 @@ from datetime import date
 from typing import Any
 
 import pytest
-from click.testing import CliRunner
+from click.testing import CliRunner, Result
 
 from garmin_cli.cli import cli
+from tests.helpers import make_http_error
+
+both_error_modes = pytest.mark.parametrize("mode", [[], ["--json"]], ids=["table", "json"])
+
+
+def _assert_error(result: Result, mode: list[str], error_code: str, message: str) -> None:
+    """The command failed with *message*: an envelope on stdout (--json) or plain stderr text."""
+    assert result.exit_code == 1
+    if mode:
+        envelope = json.loads(result.stdout)
+        assert envelope["error_code"] == error_code
+        assert message in envelope["error"]
+    else:
+        assert result.stdout == ""
+        assert message in result.stderr
 
 
 class TestActivityListCommand:
@@ -247,7 +262,7 @@ class TestActivityGetCommand:
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["activity", "get", "12345678", "--detail"])
         assert result.exit_code == 0
-        assert "max_hr" in result.output or "178" in result.output
+        assert "max_hr" in result.output and "178" in result.output
 
     @pytest.mark.parametrize("flag", ["--detail", "-d"])
     def test_get_detail_json_extended_fields(self, mocker: Any, flag: str) -> None:
@@ -565,9 +580,7 @@ class TestSportAwareActivityGet:
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["--format", "csv", "activity", "get", "4", "--detail"])
         assert result.exit_code == 0
-        first_line = result.output.splitlines()[0]
-        for col in COLUMNS_ACTIVITY_DETAIL:
-            assert col in first_line
+        assert tuple(result.output.splitlines()[0].split(",")) == COLUMNS_ACTIVITY_DETAIL
 
     def test_csv_legacy_columns_keep_legacy_positions(self, mocker: Any) -> None:
         legacy_prefix = (
@@ -765,11 +778,12 @@ class TestActivityLapsCommand:
         assert parsed["data"][0]["swolf"] == 38
         assert parsed["data"][0]["stroke_type"] == "FREESTYLE"
 
-    def test_invalid_id_returns_exit_code_1(self, mocker: Any) -> None:
+    @both_error_modes
+    def test_invalid_id_returns_exit_code_1(self, mocker: Any, mode: list[str]) -> None:
         mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["activity", "laps", "abc"])
-        assert result.exit_code == 1
+        result = runner.invoke(cli, [*mode, "activity", "laps", "abc"])
+        _assert_error(result, mode, "INVALID_INPUT", "activity_id")
 
     def test_get_with_laps_flag_includes_laps_in_envelope(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
@@ -909,7 +923,12 @@ class TestActivityZonesCommand:
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["activity", "zones", "1"])
         assert result.exit_code == 0
-        assert "zone" in result.output.lower() or "minutes_in_zone" in result.output
+        lines = [line.split() for line in result.output.splitlines()]
+        assert lines[0] == ["zone", "zone_low_bpm", "zone_high_bpm", "seconds_in_zone", "minutes_in_zone"]
+        rows = [cells[:3] for cells in lines[2:]]
+        assert rows == [[str(z), str(100 + z), str(110 + z)] for z in range(1, 6)]
+        durations = [[float(cell) for cell in cells[3:]] for cells in lines[2:]]
+        assert durations == [[60 * z, z] for z in range(1, 6)]
 
     def test_zones_empty_data_renders_no_data(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
@@ -920,12 +939,14 @@ class TestActivityZonesCommand:
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["activity", "zones", "1"])
         assert result.exit_code == 0
+        assert result.output == "(no data)\n"
 
-    def test_zones_invalid_id_exits_1(self, mocker: Any) -> None:
+    @both_error_modes
+    def test_zones_invalid_id_exits_1(self, mocker: Any, mode: list[str]) -> None:
         mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["activity", "zones", "abc"])
-        assert result.exit_code == 1
+        result = runner.invoke(cli, [*mode, "activity", "zones", "abc"])
+        _assert_error(result, mode, "INVALID_INPUT", "activity_id")
 
 
 class TestActivityWeatherCommand:
@@ -954,17 +975,15 @@ class TestActivityWeatherCommand:
         assert parsed["data"][0]["temp_c"] == temp_c
         assert parsed["data"][0]["humidity"] == humidity
 
-    def test_weather_not_found_exit_1(self, mocker: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
+    @both_error_modes
+    def test_weather_not_found_exit_1(self, mocker: Any, mode: list[str]) -> None:
         mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
-            "garmin_cli.commands.activities.get_activity_weather",
-            side_effect=GarminCliError(error="Not found", error_code="NOT_FOUND"),
+            "garmin_cli.endpoints.activities.garth.connectapi", side_effect=make_http_error(404)
         )
         runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["activity", "weather", "99999999"])
-        assert result.exit_code == 1
+        result = runner.invoke(cli, [*mode, "activity", "weather", "99999999"])
+        _assert_error(result, mode, "NOT_FOUND", "99999999")
 
 
 class TestActivityDownloadCommand:
@@ -1026,11 +1045,15 @@ class TestActivityDownloadCommand:
         assert envelope["data"][0]["path"].endswith("activity_777.gpx")
         assert (tmp_path / "activity_777.gpx").read_bytes() == b"D"
 
-    def test_download_rejects_unknown_format_at_parse_time(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
+    @both_error_modes
+    def test_download_rejects_unknown_format_at_parse_time(self, mocker: Any, mode: list[str]) -> None:
+        auth = mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["activity", "download", "1", "--fmt", "pdf"])
-        assert result.exit_code != 0
+        result = runner.invoke(cli, [*mode, "activity", "download", "1", "--fmt", "pdf"])
+        # Listing the allowed formats is what the option's own choices add to the error.
+        for name in ("pdf", "original", "tcx", "gpx", "kml", "csv"):
+            _assert_error(result, mode, "INVALID_INPUT", name)
+        auth.assert_not_called()
 
     def test_download_missing_output_dir_fails_before_network(self, mocker: Any, tmp_path: Any) -> None:
         mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
@@ -1061,15 +1084,13 @@ class TestActivityUploadCommand:
         assert row["status"] == "uploaded"
 
     def test_upload_missing_file_errors(self, mocker: Any, tmp_path: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
         mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
-        up = mocker.patch("garmin_cli.commands.activities.upload_activity")
-        up.side_effect = GarminCliError(error="File not found", error_code="INVALID_INPUT")
+        up = mocker.patch("garmin_cli.endpoints.activities.garth.upload_activity")
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["--json", "activity", "upload", str(tmp_path / "nope.fit")])
         assert result.exit_code == 1
         assert json.loads(result.stdout)["error_code"] == "INVALID_INPUT"
+        up.assert_not_called()
 
     def test_upload_rejected_import_reports_rejected(self, mocker: Any, tmp_path: Any) -> None:
         # Garmin returns HTTP 200 with failures (e.g. duplicate activity); the
@@ -1179,19 +1200,14 @@ class TestActivityRenameCommand:
         assert row == {"id": "12345", "name": "Evening Ride", "status": "renamed"}
         rename.assert_called_once_with("12345", "Evening Ride")
 
-    def test_rename_empty_name_exit_1(self, mocker: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
+    @both_error_modes
+    def test_rename_empty_name_exit_1(self, mocker: Any, mode: list[str]) -> None:
         mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.activities.set_activity_name",
-            side_effect=GarminCliError(
-                error="Activity name must be non-empty.", error_code="INVALID_INPUT"
-            ),
-        )
+        rename = mocker.patch("garmin_cli.endpoints.activities.garth.set_activity_name")
         runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["activity", "rename", "12345", ""])
-        assert result.exit_code == 1
+        result = runner.invoke(cli, [*mode, "activity", "rename", "12345", ""])
+        _assert_error(result, mode, "INVALID_INPUT", "non-empty")
+        rename.assert_not_called()
 
 
 class TestActivitySetTypeCommand:
@@ -1206,16 +1222,15 @@ class TestActivitySetTypeCommand:
         assert row == {"id": "12345", "type": "cycling", "status": "type-updated"}
         set_type.assert_called_once_with("12345", "cycling")
 
-    def test_set_type_unknown_key_exit_1(self, mocker: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
+    @both_error_modes
+    def test_set_type_unknown_key_exit_1(self, mocker: Any, mode: list[str]) -> None:
         mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
-            "garmin_cli.commands.activities.set_activity_type",
-            side_effect=GarminCliError(
-                error="Unknown activity type key: 'quidditch'.", error_code="INVALID_INPUT"
-            ),
+            "garmin_cli.endpoints.activities.garth.get_activity_types",
+            return_value=[{"typeKey": "running", "typeId": 1, "parentTypeId": 17}],
         )
+        set_type = mocker.patch("garmin_cli.endpoints.activities.garth.set_activity_type")
         runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["activity", "set-type", "12345", "quidditch"])
-        assert result.exit_code == 1
+        result = runner.invoke(cli, [*mode, "activity", "set-type", "12345", "quidditch"])
+        _assert_error(result, mode, "INVALID_INPUT", "quidditch")
+        set_type.assert_not_called()

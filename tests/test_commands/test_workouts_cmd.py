@@ -221,23 +221,25 @@ class TestWorkoutCalendarCommand:
         assert mock_calendar.call_args[0] == (date(2026, 3, 12), date(2026, 3, 12))
 
     @pytest.mark.parametrize(
-        "range_args",
-        [["--days", "7"], ["--from", "2026-03-01", "--to", "2026-03-14"]],
+        ("range_args", "expected"),
+        [
+            (["--days", "7"], (date(2026, 3, 8), date(2026, 3, 14))),
+            (["--from", "2026-03-01", "--to", "2026-03-14"], (date(2026, 3, 1), date(2026, 3, 14))),
+        ],
         ids=["days", "from-to"],
     )
-    def test_calendar_range_flags(self, mocker: Any, range_args: list[str]) -> None:
+    def test_calendar_range_flags(
+        self, mocker: Any, range_args: list[str], expected: tuple[date, date]
+    ) -> None:
+        mocker.patch("garmin_cli.date_utils.today", return_value=date(2026, 3, 14))
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mock_calendar = mocker.patch(
-            "garmin_cli.commands.workouts.get_calendar_range",
-            return_value={"calendarItems": []},
-        )
-        mocker.patch(
-            "garmin_cli.commands.workouts.serialize_calendar_workout",
-            return_value=[],
+            "garmin_cli.commands.workouts.get_calendar_range", return_value=[]
         )
         runner = CliRunner(mix_stderr=False)
-        runner.invoke(cli, ["workout", "calendar", *range_args])
-        assert mock_calendar.called
+        result = runner.invoke(cli, ["workout", "calendar", *range_args])
+        assert result.exit_code == 0, result.stderr
+        mock_calendar.assert_called_once_with(*expected)
 
     def test_calendar_auth_error_exit_1(self, mocker: Any) -> None:
         from garmin_cli.exceptions import GarminCliError
@@ -251,30 +253,20 @@ class TestWorkoutCalendarCommand:
         assert result.exit_code == 1
 
     @pytest.mark.parametrize(
-        ("items", "rows"),
-        [
-            ([], []),
-            ([{"date": "2026-03-12"}], [{"date": "2026-03-12", "name": "Tempo Run"}]),
-            ([{}, {}], [{"date": "d1"}, {"date": "d2"}]),
-        ],
-        ids=["empty", "one-row", "two-rows"],
+        "names", [[], ["Tempo Run"], ["Tempo Run", "Long Ride"]], ids=["empty", "one-row", "two-rows"]
     )
     def test_calendar_count_matches_data(
-        self, mocker: Any, items: list[dict[str, Any]], rows: list[dict[str, Any]]
+        self, mocker: Any, sample_calendar_raw: dict[str, Any], names: list[str]
     ) -> None:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.workouts.get_calendar_range",
-            return_value={"calendarItems": items},
-        )
-        mocker.patch(
-            "garmin_cli.commands.workouts.serialize_calendar_workout",
-            return_value=copy.deepcopy(rows),
+            return_value=sample_calendar_raw["calendarItems"][: len(names)],
         )
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["--json", "workout", "calendar", "--ahead", "7"])
         assert result.exit_code == 0
         parsed = json.loads(result.output)
         assert parsed["ok"] is True
-        assert parsed["count"] == len(rows)
-        assert len(parsed["data"]) == len(rows)
+        assert parsed["count"] == len(names)
+        assert [row["name"] for row in parsed["data"]] == names

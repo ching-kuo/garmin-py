@@ -313,7 +313,6 @@ def test_activity_detail_metrics_mcp(mcp_server_live, rate_limiter, first_activi
     assert_mcp_envelope_ok(parsed)
     if not parsed["rows"]:
         pytest.skip("Activity has a descriptor schema but no recorded samples")
-    assert parsed["count"] > 0
     for sample in parsed["rows"]:
         assert set(sample.keys()) == set(wanted), "row keys must match the requested metrics filter"
 

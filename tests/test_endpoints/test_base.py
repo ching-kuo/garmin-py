@@ -143,7 +143,7 @@ class TestStatusCode:
         assert extract_status_code(exc) is None
 
     def test_returnsextract_status_code_from_exc_response(self) -> None:
-        exc = Exception("HTTP 401")
+        exc = Exception("no status in the text")
         exc.response = MagicMock(status_code=401)  # type: ignore[attr-defined]
         assert extract_status_code(exc) == 401
 
@@ -200,7 +200,7 @@ class TestStatusCode:
     def test_prefers_response_in_cause_chain_over_message(self) -> None:
         inner = _http_error(429)
         try:
-            raise Exception("port=443 failed") from inner
+            raise Exception("API Error 503") from inner
         except Exception as outer:
             assert extract_status_code(outer) == 429
 

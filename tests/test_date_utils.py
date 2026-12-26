@@ -133,8 +133,11 @@ class TestResolveDateConflicts:
         ids="-".join,
     )
     def test_conflicting_options_raise_usage_error(self, kwargs: dict[str, Any]) -> None:
-        with pytest.raises(click.UsageError):
+        with pytest.raises(click.UsageError) as exc_info:
             _resolve(**kwargs)
+        # Both names: a lone --from or --to raises a different UsageError once a conflict check is gone.
+        for name in kwargs:
+            assert f"--{name.removesuffix('_date')}" in exc_info.value.message
 
 
 class TestToday:

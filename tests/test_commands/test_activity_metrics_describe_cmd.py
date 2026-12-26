@@ -1,7 +1,6 @@
 """CLI integration tests for activity metrics-describe command."""
 from __future__ import annotations
 
-import copy
 import json
 from typing import Any
 
@@ -50,11 +49,9 @@ class TestActivityMetricsDescribeCommand:
         mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity_details",
-            return_value={"metricDescriptors": []},
-        )
-        mocker.patch(
-            "garmin_cli.commands.activities.serialize_metrics_descriptors",
-            return_value=copy.deepcopy(rows),
+            return_value={
+                "metricDescriptors": [{**row, "unit": {"key": row["unit"]}} for row in rows]
+            },
         )
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["--json", "activity", "metrics-describe", "12345678"])
@@ -118,9 +115,6 @@ class TestActivityMetricsDescribeCommand:
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["activity", "metrics-describe", "12345678"])
         assert result.exit_code == 0
-        try:
-            json.loads(result.output)
-            is_json = True
-        except (json.JSONDecodeError, ValueError):
-            is_json = False
-        assert not is_json
+        lines = result.output.splitlines()
+        assert lines[0].split() == ["key", "unit", "metricsIndex"]
+        assert lines[-1].split() == ["heartRate", "bpm", "1"]

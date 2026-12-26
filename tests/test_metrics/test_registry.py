@@ -1,6 +1,7 @@
 """Tests for the metric registry foundation."""
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -79,8 +80,10 @@ class TestResolve:
         assert resolve(REGISTRY[key], activity) == pytest.approx(expected, rel=0.01)
 
     def test_formatter_not_applied_to_none(self) -> None:
-        entry = REGISTRY["avg_speed_kmh"]
+        # The registry's own formatters map None to None, which would hide the call.
+        entry = replace(REGISTRY["avg_speed_kmh"], formatter=str)
         assert resolve(entry, {}) is None
+        assert resolve(entry, {"averageSpeed": None}) is None
 
     def test_summary_dto_arg_used_for_summary_paths(self) -> None:
         entry = REGISTRY["max_hr"]
@@ -97,8 +100,8 @@ class TestResolve:
 
 
 # ---------------------------------------------------------------------------
-# Load-bearing back-compat fixture: the registry must reproduce every legacy
-# COLUMNS_ACTIVITY_DETAIL key with the same value as serialize_activity_detail.
+# Load-bearing back-compat fixture: serialize_activity_detail must keep every
+# legacy COLUMNS_ACTIVITY_DETAIL key, value and position.
 # ---------------------------------------------------------------------------
 
 
@@ -170,6 +173,7 @@ def cycling_summary_dto_payload() -> dict[str, Any]:
             "averageSpeed": 5.556,
             "maxSpeed": 12.0,
             "averageBikingCadenceInRevPerMinute": 80.0,
+            "averageRunningCadenceInStepsPerMinute": 160.0,
             "averagePower": 180.0,
             "maxPower": 400.0,
             "normPower": 200.0,
@@ -198,21 +202,43 @@ def cycling_mixed_payload() -> dict[str, Any]:
     }
 
 
+@pytest.fixture()
+def cycling_both_cadences_payload(cycling_mixed_payload: dict[str, Any]) -> dict[str, Any]:
+    return {**cycling_mixed_payload, "averageBikeCadence": 84.0}
+
+
 @pytest.mark.parametrize(
-    "fixture_name",
-    ["cycling_top_level_payload", "cycling_summary_dto_payload", "cycling_mixed_payload"],
+    ("fixture_name", "expected"),
+    [
+        (
+            "cycling_top_level_payload",
+            (90001, "2026-04-01T08:00:00", "Morning Ride", "cycling", 50.0, 90.0, 145, 178, 850, 600.0, 580.0,
+             33.3324, 54.0, None, 85.0, 210.0, 650.0, 230.0, 120.5, 0.92),
+        ),
+        (
+            "cycling_summary_dto_payload",
+            (90002, "2026-04-04T07:00:00", "Evening Ride", "cycling", 20.0, 60.0, 140, 175, 500, 200.0, 190.0,
+             20.0016, 43.2, 160.0, 80.0, 180.0, 400.0, 200.0, 80.0, 0.85),
+        ),
+        (
+            "cycling_mixed_payload",
+            (90003, "2026-04-05T09:00:00", "Mixed Ride", "cycling", None, None, None, 185, 800, 200.0, None,
+             21.6, None, None, 82.0, 250.0, None, None, 90.0, None),
+        ),
+        (
+            "cycling_both_cadences_payload",
+            (90003, "2026-04-05T09:00:00", "Mixed Ride", "cycling", None, None, None, 185, 800, 200.0, None,
+             21.6, None, None, 84.0, 250.0, None, None, 90.0, None),
+        ),
+    ],
 )
-def test_back_compat_legacy_detail_keys(fixture_name: str, request: pytest.FixtureRequest) -> None:
-    """Registry-driven projection produces byte-identical legacy detail keys."""
-    raw = request.getfixturevalue(fixture_name)
-    legacy_row = serialize_activity_detail(raw)[0]
-    summary_dto = raw.get("summaryDTO") or {}
-    new_row = {key: resolve(REGISTRY[key], raw, summary_dto) for key in _LEGACY_DETAIL_KEYS}
-    for key in _LEGACY_DETAIL_KEYS:
-        assert new_row[key] == legacy_row[key], (
-            f"Mismatch on {key} for {fixture_name}: "
-            f"registry={new_row[key]!r}, legacy={legacy_row[key]!r}"
-        )
+def test_back_compat_legacy_detail_keys(
+    fixture_name: str, expected: tuple[Any, ...], request: pytest.FixtureRequest
+) -> None:
+    """The serialized row keeps every legacy detail key's value (in _LEGACY_DETAIL_KEYS order)."""
+    row = serialize_activity_detail(request.getfixturevalue(fixture_name))[0]
+    for key, value in zip(_LEGACY_DETAIL_KEYS, expected, strict=True):
+        assert row[key] == (pytest.approx(value) if isinstance(value, float) else value), key
 
 
 def test_resolve_with_summary_dto_none_walks_activity(

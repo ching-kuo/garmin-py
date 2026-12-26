@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from tests.helpers import require_mcp
+from tests.helpers import make_http_error, require_mcp
 
 require_mcp()
 
@@ -38,11 +38,11 @@ class TestDeviceEndpoints:
 
     def test_get_devices_not_found(self, mocker: Any) -> None:
         mocker.patch(
-            "garmin_cli.endpoints.devices._request",
-            side_effect=GarminCliError(error="Not found", error_code="NOT_FOUND"),
+            "garmin_cli.endpoints.devices.garth.connectapi", side_effect=make_http_error(404)
         )
-        with pytest.raises(GarminCliError, match="Not found"):
+        with pytest.raises(GarminCliError, match="Not found") as exc_info:
             devices_endpoints.get_devices()
+        assert exc_info.value.error_code == "NOT_FOUND"
 
 
 class TestNewSerializers:

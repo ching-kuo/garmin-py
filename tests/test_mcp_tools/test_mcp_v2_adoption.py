@@ -14,8 +14,6 @@ require_mcp()
 
 from garmin_cli.auth import SessionProbeResult  # noqa: E402
 from garmin_cli.mcp_server import (  # noqa: E402
-    CACHE_HINTS,
-    CACHE_HINT_TTL_MS,
     SERVER_INSTRUCTIONS,
     create_mcp_server,
 )
@@ -65,10 +63,14 @@ def test_server_instructions_and_cache_hints() -> None:
         assert identifier in SERVER_INSTRUCTIONS
 
     hints = server._lowlevel_server.cache_hints
-    assert set(hints) == set(CACHE_HINTS)
-    assert "resources/read" not in hints
-    assert all(hint.ttl_ms == CACHE_HINT_TTL_MS for hint in hints.values())
-    assert all(hint.scope == "private" for hint in hints.values())
+    # resources/read is deliberately absent: reads must not be cached.
+    assert {method: (hint.ttl_ms, hint.scope) for method, hint in hints.items()} == {
+        "tools/list": (3_600_000, "private"),
+        "prompts/list": (3_600_000, "private"),
+        "resources/list": (3_600_000, "private"),
+        "resources/templates/list": (3_600_000, "private"),
+        "server/discover": (3_600_000, "private"),
+    }
 
 
 def test_login_status_structured_content_round_trips(mocker: Any) -> None:

@@ -287,9 +287,7 @@ def test_targets_leave_lap_structure_mismatch_at_summary_level() -> None:
     assert {"reason": "lap_structure_mismatch"} in result["data_quality"]
     # Per-step laps cannot be attributed to either target, so both are scored
     # against the whole activity and must be labeled as aggregates.
-    assert all(
-        target["quality"] == "lap_summary_aggregate" for target in result["targets"]
-    )
+    assert [target["quality"] for target in result["targets"]] == ["lap_summary_aggregate"] * 2
 
 
 def test_running_cadence_samples_use_full_step_rate() -> None:
@@ -502,12 +500,13 @@ def test_all_zero_power_table_reports_missing_boundaries() -> None:
 def test_power_zone_bounds_ignore_heart_rate_rows(sample_zone_tables_raw: dict) -> None:
     from garmin_cli.serializers import serialize_zones
 
-    rows = serialize_zones(sample_zone_tables_raw)  # HR rows come first
-    cycling = [row for row in rows if row["sport"] != "running"]
+    # A cycling HR table passes the sport filter, and its rows come first.
+    cycling_hr = {**sample_zone_tables_raw["heart_rate"][0], "sport": "CYCLING"}
+    rows = serialize_zones({**sample_zone_tables_raw, "heart_rate": [cycling_hr]})
     workout = _target_workout([_step("interval", {"type": "power.zone", "zone": 3})], sport="cycling")
 
     result = compare_activity_targets(
-        sport="road_biking", workout=workout, laps=[], hr_zones=[], samples=[{"directPower": 200}], power_zones=cycling,
+        sport="road_biking", workout=workout, laps=[], hr_zones=[], samples=[{"directPower": 200}], power_zones=rows,
     )
 
     assert result["targets"][0]["resolved_band"] == {"min": 176.0, "max": 211.0}

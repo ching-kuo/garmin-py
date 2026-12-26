@@ -193,8 +193,14 @@ def test_reschedule_and_mfa_are_audited_once(mocker: Any, lines: list[Any], serv
 
 
 def test_rejected_arguments_never_reach_stderr_on_the_wire_path(
-    mocker: Any, server: Any, capsys: pytest.CaptureFixture[str], caplog: pytest.LogCaptureFixture
+    mocker: Any,
+    server: Any,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("GARMIN_MCP_FILE_ROOT", str(tmp_path))
     caplog.set_level(logging.INFO)  # a host that logs INFO must still not see argument text
     mocker.patch("garmin_cli.mcp_tools.activities_write.ensure_authenticated")
     mocker.patch(
@@ -208,7 +214,10 @@ def test_rejected_arguments_never_reach_stderr_on_the_wire_path(
     ]
     for name, arguments in calls:
         result = asyncio.run(server._handle_call_tool(None, CallToolRequestParams(name=name, arguments=arguments)))
-        assert result.is_error is True or name == "activity_upload"
+        if name == "activity_upload":  # rejected in the envelope, not as a tool error
+            assert json.loads(result.content[0].text)["rows"][0]["error_code"] == "INVALID_INPUT"
+        else:
+            assert result.is_error is True
     logged = capsys.readouterr().err + "\n".join(record.getMessage() for record in caplog.records)
     for secret in ("my-secret-sport", "secret-date-text", "/private/secret/path.fit"):
         assert secret not in logged

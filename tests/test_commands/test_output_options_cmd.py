@@ -95,7 +95,7 @@ def test_usage_error_after_parsing_uses_parsed_format(mocker: Any, args: list[st
 
     assert result.exit_code == 1
     assert result.stdout == ""
-    assert result.stderr.strip()
+    assert "--days" in result.stderr
 
 
 def test_error_envelope_names_resolved_command(mocker: Any) -> None:

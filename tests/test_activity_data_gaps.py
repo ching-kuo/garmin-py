@@ -88,7 +88,6 @@ class TestCadenceAndElapsed:
         # duration_min is moving time; elapsed_time_min is total wall-clock.
         assert row["duration_min"] == pytest.approx(230.47, abs=0.01)
         assert row["elapsed_time_min"] == pytest.approx(274.15, abs=0.01)
-        assert row["elapsed_time_min"] > row["duration_min"]
 
 
 class TestLapCadenceAndTimestamps:

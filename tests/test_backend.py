@@ -5,6 +5,7 @@ import os
 import stat
 import threading
 import types
+from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -15,6 +16,7 @@ import requests
 
 from garmin_cli import backend
 from garmin_cli.exceptions import GarminCliError
+from tests.helpers import AnnouncingLock
 
 
 class _FakeResponse:
@@ -462,6 +464,31 @@ class TestBackendLock:
         assert not errors
         assert backend._backend in fake_clients
 
+    def test_set_backend_waits_for_the_lock(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        lock = backend._backend_lock
+        announcing = AnnouncingLock(lock)
+        monkeypatch.setattr(backend, "_backend_lock", announcing)
+        fake = SimpleNamespace(client=_FakeClient())
+        errors: list[Exception] = []
+
+        def _worker() -> None:
+            try:
+                backend._set_backend(fake, "/tmp/test_home")  # type: ignore[arg-type]
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        worker = threading.Thread(target=_worker)
+        with lock:
+            worker.start()
+            assert announcing.requested.wait(10)
+            worker.join(timeout=0.2)
+            assert backend._backend is None
+            assert backend._garth_home is None
+        worker.join(timeout=10)
+
+        assert not errors
+        assert backend._backend is fake
+
     def test_require_backend_raises_when_none(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -514,6 +541,34 @@ class TestBackendLock:
 
         assert not errors
         assert all(r is fake for r in results)
+
+    def test_require_backend_waits_out_a_mode_switch(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A reader never sees key-only mode while a login is being published."""
+        lock = backend._backend_lock
+        announcing = AnnouncingLock(lock)
+        monkeypatch.setattr(backend, "_backend_lock", announcing)
+        monkeypatch.setattr(backend, "_key_only", True)
+        fake = SimpleNamespace(client=_FakeClient())
+        results: list[Any] = []
+
+        def _worker() -> None:
+            try:
+                results.append(backend._require_backend())
+            except Exception as exc:  # noqa: BLE001
+                results.append(exc)
+
+        worker = threading.Thread(target=_worker)
+        with lock:
+            worker.start()
+            assert announcing.requested.wait(10)
+            worker.join(timeout=0.2)
+            backend._set_backend(fake)  # type: ignore[arg-type]
+            backend.set_key_only(False)
+        worker.join(timeout=10)
+
+        assert results == [fake]
 
 
 class TestSerializeRefresh:
@@ -641,16 +696,24 @@ class TestProfileToday:
         monkeypatch.setattr(backend, "_backend", None)
         assert backend.profile_today() is None
 
-    def test_uses_the_profile_timezone(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from datetime import datetime
-        from zoneinfo import ZoneInfo
+    @pytest.mark.parametrize(
+        ("timezone", "expected"),
+        [("Pacific/Kiritimati", date(2026, 7, 2)), ("Pacific/Pago_Pago", date(2026, 6, 30))],
+    )
+    def test_uses_the_profile_timezone(
+        self, monkeypatch: pytest.MonkeyPatch, timezone: str, expected: date
+    ) -> None:
+        class _FixedClock(datetime):
+            @classmethod
+            def now(cls, tz: Any = None) -> datetime:
+                return datetime(2026, 7, 1, 10, 30, tzinfo=UTC).astimezone(tz)
 
         client = MagicMock()
-        # UTC+14: differs from the host date for most of every UTC day.
-        client.get_user_timezone.return_value = "Pacific/Kiritimati"
+        client.get_user_timezone.return_value = timezone
         monkeypatch.setattr(backend, "_backend", client)
+        monkeypatch.setattr(backend, "datetime", _FixedClock)
 
-        assert backend.profile_today() == datetime.now(ZoneInfo("Pacific/Kiritimati")).date()
+        assert backend.profile_today() == expected
 
     @pytest.mark.parametrize("timezone", [None, "", "Not/AZone"])
     def test_none_when_timezone_unknown_or_invalid(

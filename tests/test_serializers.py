@@ -93,7 +93,7 @@ class TestSerializeSleep:
         result = serialize_sleep({})
         assert isinstance(result, list)
         assert len(result) == 1
-        assert result[0]["date"] is None or result[0].get("date") is None
+        assert result[0]["date"] is None
 
     def test_multi_day_result(self, sample_sleep_multi_raw: Any) -> None:
         result = serialize_sleep(sample_sleep_multi_raw)
@@ -143,7 +143,6 @@ class TestSerializeHrv:
                 ],
             ),
             (
-                # lastNightAvg is the modern key and takes precedence over lastNight.
                 {
                     "hrvSummaries": [
                         {
@@ -156,8 +155,23 @@ class TestSerializeHrv:
                 },
                 [{"date": "2026-03-10", "weekly_avg": 50, "last_night": 47, "status": "BALANCED"}],
             ),
+            (
+                # lastNightAvg is the modern key and takes precedence over lastNight.
+                {
+                    "hrvSummaries": [
+                        {
+                            "calendarDate": "2026-03-10",
+                            "weeklyAvg": 50,
+                            "lastNightAvg": 47,
+                            "lastNight": 99,
+                            "status": "BALANCED",
+                        }
+                    ]
+                },
+                [{"date": "2026-03-10", "weekly_avg": 50, "last_night": 47, "status": "BALANCED"}],
+            ),
         ),
-        ids=("multi_row", "last_night_avg_precedence"),
+        ids=("multi_row", "last_night_avg_only", "last_night_avg_precedence"),
     )
     def test_range_payload(self, raw: dict, expected: list) -> None:
         assert serialize_hrv(raw) == expected
@@ -177,6 +191,7 @@ class TestSerializeWeight:
     def test_missing_weight_list_returns_empty(self) -> None:
         result = serialize_weight({})
         assert isinstance(result, list)
+        assert result == []
 
 
 class TestSerializeActivitySummary:
@@ -186,7 +201,7 @@ class TestSerializeActivitySummary:
         assert len(result) == 1
         row = result[0]
         assert row["id"] == 12345678
-        assert "date" in row
+        assert row["date"] == "2026-03-11T07:30:00"
         assert row["name"] == "Morning Run"
         assert row["type"] == "running"
         # 10000m -> 10.0 km
@@ -202,7 +217,7 @@ class TestSerializeActivitySummary:
     def test_missing_keys_return_none(self) -> None:
         result = serialize_activity_summary({})
         assert isinstance(result, list)
-        assert result[0].get("id") is None
+        assert result[0]["id"] is None
 
     def test_training_load_from_search_list_item(self) -> None:
         # Search-list items carry activityTrainingLoad top-level.
@@ -731,7 +746,7 @@ class TestSerializeThresholds:
     def test_missing_keys_return_none(self) -> None:
         result = serialize_thresholds({"thresholds": [{}]})
         assert isinstance(result, list)
-        assert result[0].get("sport") is None
+        assert result[0]["sport"] is None
 
     def test_numeric_lt_pace_is_formatted(self) -> None:
         result = serialize_thresholds(

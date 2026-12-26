@@ -110,9 +110,7 @@ class TestDeviceListCommand:
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["device", "list"])
         assert result.exit_code == 0
-        try:
-            json.loads(result.output)
-            is_json = True
-        except (json.JSONDecodeError, ValueError):
-            is_json = False
-        assert not is_json
+        assert result.output.splitlines()[0].split() == [
+            "device_id", "display_name", "device_type", "last_sync_time", "workout_capable",
+        ]
+        assert "Forerunner 965" in result.output

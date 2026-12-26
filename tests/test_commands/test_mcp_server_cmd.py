@@ -199,7 +199,8 @@ class TestMcpServerCommand:
         from mcp.server.mcpserver import MCPServer
 
         real_server = MCPServer("garmin")
-        mocker.patch.object(real_server, "run")
+        # autospec: a kwarg the installed SDK does not accept raises TypeError.
+        run_sse = mocker.patch.object(real_server, "run_sse_async", autospec=True)
         _patch_mcp_module(mocker, real_server)
         runner = CliRunner(mix_stderr=False)
 
@@ -217,8 +218,7 @@ class TestMcpServerCommand:
         )
 
         assert result.exit_code == 0
-        real_server.run.assert_called_once_with(
-            transport="sse",
+        run_sse.assert_awaited_once_with(
             host="0.0.0.0",
             port=9000,
             sse_path="/events",
@@ -233,7 +233,7 @@ class TestMcpServerCommand:
         from mcp.server.mcpserver import MCPServer
 
         real_server = MCPServer("garmin")
-        mocker.patch.object(real_server, "run")
+        run_http = mocker.patch.object(real_server, "run_streamable_http_async", autospec=True)
         _patch_mcp_module(mocker, real_server)
         runner = CliRunner(mix_stderr=False)
 
@@ -252,8 +252,7 @@ class TestMcpServerCommand:
         )
 
         assert result.exit_code == 0
-        real_server.run.assert_called_once_with(
-            transport="streamable-http",
+        run_http.assert_awaited_once_with(
             host="0.0.0.0",
             port=9000,
             streamable_http_path="/custom-mcp",

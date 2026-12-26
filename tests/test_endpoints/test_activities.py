@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import threading
+from copy import deepcopy
 from datetime import date
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from garminconnect import Garmin
 
 from garmin_cli.endpoints.activities import (
     delete_activity,
@@ -71,15 +73,28 @@ def test_invalid_id_raises_invalid_input_without_api_call(
     getattr(mock_garth, backend_method).assert_not_called()
 
 
+def _assert_plain_get(mock_garth: MagicMock, path: str) -> None:
+    """One request to *path* without query params, whether omitted or passed as None."""
+    mock_garth.connectapi.assert_called_once()
+    call = mock_garth.connectapi.call_args
+    assert call.args[0] == path
+    assert call.kwargs.get("params") is None
+
+
 class TestListActivities:
 
     def test_returns_list(self, mocker: Any, sample_activities_list_raw: Any) -> None:
+        expected = deepcopy(sample_activities_list_raw)
         mock_garth = MagicMock()
         mock_garth.connectapi.return_value = sample_activities_list_raw
         mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
 
         result = list_activities(limit=10, start=0, activity_type=None, search=None)
         assert isinstance(result, list)
+        assert result == expected
+        mock_garth.connectapi.assert_called_once_with(
+            "/activitylist-service/activities/search/activities", params={"start": 0, "limit": 10}
+        )
 
     def test_empty_result_returns_empty_list(self, mocker: Any) -> None:
         mock_garth = MagicMock()
@@ -115,12 +130,14 @@ class TestListActivities:
 class TestGetActivity:
 
     def test_returns_dict(self, mocker: Any, sample_activity_raw: Any) -> None:
+        expected = deepcopy(sample_activity_raw)
         mock_garth = MagicMock()
         mock_garth.connectapi.return_value = sample_activity_raw
         mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
 
         result = get_activity(12345678)
-        assert result is not None
+        assert result == expected
+        _assert_plain_get(mock_garth, "/activity-service/activity/12345678")
 
     def test_string_activity_id_handled(self, mocker: Any) -> None:
         mock_garth = MagicMock()
@@ -135,12 +152,14 @@ class TestGetActivity:
 class TestGetActivityWeather:
 
     def test_returns_weather_data(self, mocker: Any, sample_activity_weather_raw: Any) -> None:
+        expected = deepcopy(sample_activity_weather_raw)
         mock_garth = MagicMock()
         mock_garth.connectapi.return_value = sample_activity_weather_raw
         mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
 
         result = get_activity_weather(12345678)
-        assert result is not None
+        assert result == expected
+        _assert_plain_get(mock_garth, "/activity-service/activity/12345678/weather")
 
 
 class TestGetActivitySplits:
@@ -152,6 +171,8 @@ class TestGetActivitySplits:
 
         result = get_activity_splits(12345678)
         assert isinstance(result, dict)
+        assert result == {"lapDTOs": []}
+        _assert_plain_get(mock_garth, "/activity-service/activity/12345678/splits")
 
     def test_returns_empty_dict_on_none(self, mocker: Any) -> None:
         mock_garth = MagicMock()
@@ -231,13 +252,14 @@ class TestGetActivityHrInTimezones:
     @pytest.mark.parametrize(("wrapper_key", "seconds"), [("timeInZones", 120), ("zones", 60)])
     def test_unwraps_dict_with_wrapper_key(self, mocker: Any, wrapper_key: str, seconds: int) -> None:
         """Some upstream releases wrap zones under a key such as ``timeInZones``."""
-        zones_list = [{"zoneNumber": 1, "secsInZone": seconds}]
         mock_garth = MagicMock()
-        mock_garth.get_activity_hr_in_timezones.return_value = {wrapper_key: zones_list}
+        mock_garth.get_activity_hr_in_timezones.return_value = {
+            wrapper_key: [{"zoneNumber": 1, "secsInZone": seconds}]
+        }
         mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
 
         result = get_activity_hr_in_timezones(1)
-        assert result == zones_list
+        assert result == [{"zoneNumber": 1, "secsInZone": seconds}]
 
 
 class TestGetActivityDetails:
@@ -395,17 +417,25 @@ class TestGetMultisportChildren:
 
 class TestDownloadActivity:
 
-    def test_returns_bytes_and_invokes_typed_method(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("fmt", "dl_fmt"),
+        [
+            ("original", Garmin.ActivityDownloadFormat.ORIGINAL),
+            ("tcx", Garmin.ActivityDownloadFormat.TCX),
+            ("gpx", Garmin.ActivityDownloadFormat.GPX),
+            ("kml", Garmin.ActivityDownloadFormat.KML),
+            ("csv", Garmin.ActivityDownloadFormat.CSV),
+        ],
+    )
+    def test_returns_bytes_and_invokes_typed_method(self, mocker: Any, fmt: str, dl_fmt: Any) -> None:
         mock_garth = MagicMock()
         mock_garth.download_activity.return_value = b"FITDATA"
         mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
 
-        result = download_activity("12345", "original")
+        result = download_activity("12345", fmt)
 
         assert result == b"FITDATA"
-        mock_garth.download_activity.assert_called_once()
-        args, _ = mock_garth.download_activity.call_args
-        assert args[0] == 12345
+        mock_garth.download_activity.assert_called_once_with(12345, dl_fmt)
 
     def test_invalid_format_raises_invalid_input_without_api_call(self, mocker: Any) -> None:
         mock_garth = MagicMock()

@@ -279,8 +279,7 @@ class TestLoginCommandFailure:
             tmp_path=tmp_path,
         )
         assert result.exit_code == 1
-        combined = result.output + (result.stderr if hasattr(result, "stderr") and result.stderr else "")
-        assert combined.strip() != ""
+        assert "Garmin login failed" in result.stderr
 
     def test_login_failure_json_mode_outputs_error_envelope(
         self, mocker: Any, tmp_path: Path
@@ -345,8 +344,7 @@ class TestLoginStatusLoggedIn:
             catch_exceptions=False,
         )
         assert result.exit_code == 0
-        output = result.output.lower()
-        assert "logged in" in output or "authenticated" in output or "active" in output
+        assert result.stdout.startswith("Logged in.")
 
     def test_status_leaf_format_overrides_group_json(self, mocker: Any, tmp_path: Path) -> None:
         mocker.patch("garmin_cli.commands.login.garth", MagicMock())

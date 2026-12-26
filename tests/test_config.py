@@ -83,8 +83,8 @@ class TestLoadConfig:
 
     def test_load_config_empty_string_env(self, monkeypatch: Any) -> None:
         monkeypatch.setenv("GARMIN_EMAIL", "")
-        monkeypatch.delenv("GARMIN_PASSWORD", raising=False)
+        monkeypatch.setenv("GARMIN_PASSWORD", "")
         monkeypatch.delenv("GARMIN_HOME", raising=False)
         config = load_config()
-        # Empty string env var should be treated as None or empty — implementation decides
-        assert config.email == "" or config.email is None
+        assert config.email is None
+        assert config.password is None

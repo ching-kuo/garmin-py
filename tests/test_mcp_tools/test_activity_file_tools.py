@@ -70,14 +70,15 @@ class TestMcpActivityDownload:
             "activity_download",
             {"activity_id": 12345, "fmt": "gpx", "output_path": str(target)},
         )
-        row = result["rows"][0]
-        assert row["ok"] is True
-        assert row["action"] == "downloaded"
-        assert row["path"] == str(target)
-        assert row["size_bytes"] == len(b"FITDATA")
-        assert row["format"] == "gpx"
-        # Never leak raw bytes into the envelope.
-        assert "bytes" not in row and "content" not in row
+        # Exact row: an extra key could leak the raw bytes into the envelope.
+        assert result["rows"] == [{
+            "ok": True,
+            "action": "downloaded",
+            "activity_id": 12345,
+            "format": "gpx",
+            "path": str(target),
+            "size_bytes": len(b"FITDATA"),
+        }]
         assert target.read_bytes() == b"FITDATA"
         download.assert_called_once_with(12345, "gpx")
         event = log.call_args.args[0]

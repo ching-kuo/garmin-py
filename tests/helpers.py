@@ -1,11 +1,34 @@
 """Shared test helpers."""
 from __future__ import annotations
 
+import threading
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 
 from garmin_cli import doctor
+
+
+class AnnouncingLock:
+    """Reports that a thread asked for the lock, so a slow worker is not taken for a blocked one."""
+
+    def __init__(self, lock: Any) -> None:
+        self._lock = lock
+        self.requested = threading.Event()
+
+    def acquire(self, *args: Any, **kwargs: Any) -> bool:
+        self.requested.set()
+        return self._lock.acquire(*args, **kwargs)
+
+    def release(self) -> None:
+        self._lock.release()
+
+    def __enter__(self) -> bool:
+        return self.acquire()
+
+    def __exit__(self, *_exc: object) -> None:
+        self.release()
 
 
 def require_mcp() -> None:

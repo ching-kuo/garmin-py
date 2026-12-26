@@ -288,7 +288,7 @@ class TestExchangeFailures:
             _request()
         texts += [f"{error.value!r} {error.value}" for error in (rejected, failed)]
 
-        for secret in (KEY, "tok-1", "tok-2"):
+        for secret in (KEY, "tok-"):
             assert secret not in caplog.text
             assert not any(secret in text for text in texts)
 
@@ -348,6 +348,9 @@ class _FakeGarmin:
 
     def get_workouts(self, start: int, limit: int) -> list[Any]:
         return []
+
+    def get_user_timezone(self) -> str:
+        return "UTC"
 
 
 @pytest.fixture()

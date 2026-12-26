@@ -547,7 +547,7 @@ def test_activity_detail_metrics_downsamples_deterministically(mocker: Any) -> N
     assert first["samples_total"] == 20_000
     assert first["samples_returned"] == 1000
     assert first["stride"] == 20
-    assert len(first["rows"]) <= 1000
+    assert len(first["rows"]) == 1000
     assert [row["directTimestamp"] for row in first["rows"][:3]] == [0, 20, 40]
 
 

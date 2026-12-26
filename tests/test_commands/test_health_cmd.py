@@ -117,8 +117,10 @@ class TestSleepCommand:
         assert result.exit_code == 0
 
     def test_sleep_date_flag_single_day(self, mocker: Any) -> None:
+        from datetime import date
+
         mocker.patch("garmin_cli.commands._options.ensure_authenticated")
-        mocker.patch(
+        get_sleep = mocker.patch(
             "garmin_cli.commands.health.get_sleep",
             return_value={"dailySleepDTO": {}},
         )
@@ -129,6 +131,8 @@ class TestSleepCommand:
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["health", "sleep", "--date", "2026-03-11"])
         assert result.exit_code == 0
+        assert "75" in result.stdout
+        get_sleep.assert_called_once_with(date(2026, 3, 11), date(2026, 3, 11))
 
     def test_sleep_has_no_ahead_option(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands._options.ensure_authenticated")
@@ -408,6 +412,9 @@ class TestHealthCsvOutput:
         )
         assert result.exit_code == 0
         assert "\x1b[" not in result.output
+        header, row = result.stdout.splitlines()
+        assert header.startswith("date,")
+        assert row.startswith("2026-03-11,")
 
     def test_json_flag_overrides_format_flag(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands._options.ensure_authenticated")
@@ -517,8 +524,8 @@ class TestUnexpectedExceptionInJsonMode:
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["health", "sleep", "--days", "1"])
         assert result.exit_code == 1
-        # stdout should NOT contain a JSON error envelope in table mode
-        # (errors go to stderr in table mode)
+        assert result.stdout == ""
+        assert result.stderr == "Internal error: unexpected bug\n"
 
 
 class TestTableOutput:
@@ -533,6 +540,7 @@ class TestTableOutput:
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["health", "sleep", "--days", "1"])
         assert result.exit_code == 0
-        assert "2026-03-11" in result.output or "80" in result.output
+        assert "2026-03-11" in result.output
+        assert "80" in result.output
         with pytest.raises(json.JSONDecodeError):
             json.loads(result.output)

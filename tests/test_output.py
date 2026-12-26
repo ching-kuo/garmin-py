@@ -51,8 +51,7 @@ class TestMakeEnvelope:
     def test_date_range_included_when_provided(self) -> None:
         dr = (date(2026, 3, 1), date(2026, 3, 11))
         env = make_envelope("sleep", [], date_range=dr)
-        assert "date_range" in env
-        assert env["date_range"] is not None
+        assert env["date_range"] == {"from": "2026-03-01", "to": "2026-03-11"}
 
     def test_immutability_data_not_mutated(self) -> None:
         original = [{"a": 1}]
@@ -191,7 +190,7 @@ class TestEchoCsv:
         data = [{"name": None, "val": 1}]
         echo_csv(data, ("name", "val"))
         out = capsys.readouterr().out
-        assert out  # just shouldn't crash
+        assert out == "name,val\n,1\n"
 
     def test_unicode_in_values(self, capsys: Any) -> None:
         data = [{"name": "Laufen \u00dc", "val": 1}]
@@ -210,10 +209,7 @@ class TestSanitizeCsvCell:
     @pytest.mark.parametrize("dangerous_prefix", ["=", "+", "-", "@", "\t", "\r"])
     def test_dangerous_prefix_is_escaped(self, dangerous_prefix: str) -> None:
         value = f"{dangerous_prefix}SUM(A1:A10)"
-        result = _sanitize_csv_cell(value)
-        assert result.startswith("\t"), (
-            f"Expected tab prefix for value starting with {dangerous_prefix!r}, got {result!r}"
-        )
+        assert _sanitize_csv_cell(value) == "\t" + value
 
     def test_safe_value_not_prefixed(self) -> None:
         assert _sanitize_csv_cell("Morning Run") == "Morning Run"

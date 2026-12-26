@@ -163,7 +163,10 @@ def test_password_help_marks_option_deprecated() -> None:
     assert "Deprecated" in result.output
     assert "--password-stdin" in result.output
     assert "authenticator" in result.output
-    assert "saves credentials" not in result.output
+    # click wraps help text, so a phrase can span two lines.
+    help_text = " ".join(result.output.split())
+    assert "save session tokens" in help_text
+    assert "saves credentials" not in help_text
 
 
 def test_logout_deletes_token_file(tmp_path: Path) -> None:

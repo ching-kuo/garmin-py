@@ -86,17 +86,23 @@ class TestHealthEndpointErrorHandling:
         assert exc_info.value.error_code == code
         assert mock_sleep.call_count >= 1
 
-    def test_http_429_succeeds_on_retry(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("retry_response", "expected"),
+        [
+            pytest.param([{"calendarDate": "2026-03-11"}], [{"calendarDate": "2026-03-11"}], id="dated"),
+            pytest.param({"dailySleepDTO": {}}, [], id="dateless"),
+        ],
+    )
+    def test_http_429_succeeds_on_retry(
+        self, mocker: Any, retry_response: Any, expected: list[dict[str, Any]]
+    ) -> None:
         mock_garth = MagicMock()
-        mock_garth.connectapi.side_effect = [
-            _http_error(429),
-            {"dailySleepDTO": {}},  # succeeds on retry
-        ]
+        mock_garth.connectapi.side_effect = [_http_error(429), retry_response]
         mocker.patch("garmin_cli.endpoints.health.garth", mock_garth)
         mocker.patch("time.sleep")
 
         result = get_sleep(date(2026, 3, 11), date(2026, 3, 11))
-        assert result is not None
+        assert result == expected
 
 
 class TestDailyHealthRangeHelpers:

@@ -1,7 +1,9 @@
 """CLI integration tests for performance commands using CliRunner."""
 from __future__ import annotations
 
+import copy
 import json
+from datetime import date
 from typing import Any
 
 import pytest
@@ -74,7 +76,7 @@ def test_single_call_command_json_envelope(
 ) -> None:
     mock_auth = mocker.patch("garmin_cli.commands.performance.ensure_authenticated")
     mocker.patch(f"garmin_cli.commands.performance.{endpoint}", return_value={})
-    mocker.patch(f"garmin_cli.commands.performance.{serializer}", return_value=rows)
+    mocker.patch(f"garmin_cli.commands.performance.{serializer}", return_value=copy.deepcopy(rows))
 
     result = CliRunner(mix_stderr=False).invoke(cli, ["--json", "performance", command])
 
@@ -105,6 +107,8 @@ def test_single_call_command_auth_failure(mocker: Any, command: str, json_mode: 
         parsed = json.loads(result.output)
         assert parsed["ok"] is False
         assert parsed["error_code"] == "AUTH_MISSING"
+    else:
+        assert result.stderr == "No creds\n"
 
 
 def test_race_predictions_table_output_not_json(mocker: Any) -> None:
@@ -141,23 +145,31 @@ def test_thresholds_server_error(mocker: Any, json_mode: bool) -> None:
         parsed = json.loads(result.output)
         assert parsed["ok"] is False
         assert parsed["error_code"] == "SERVER_ERROR"
+    else:
+        assert result.stderr == "Server error\n"
 
 
 class TestPerformanceVo2maxCommand:
 
-    def test_vo2max_json_envelope(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("raw", "row_date"),
+        [
+            pytest.param({"calendarDate": "2026-03-11", "vo2MaxValue": 52.0}, "2026-03-11", id="dated"),
+            pytest.param({"vo2MaxValue": 52.0}, None, id="dateless"),
+        ],
+    )
+    def test_vo2max_json_envelope(self, mocker: Any, raw: dict[str, Any], row_date: str | None) -> None:
         mocker.patch("garmin_cli.commands.performance.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.services.performance.get_vo2max",
-            return_value={"vo2MaxValue": 52.0},
-        )
+        mock_vo2max = mocker.patch("garmin_cli.services.performance.get_vo2max", return_value=raw)
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(
             cli, ["--json", "performance", "vo2max", "--date", "2026-03-11"]
         )
         assert result.exit_code == 0
+        mock_vo2max.assert_called_once_with(date(2026, 3, 11))
         parsed = json.loads(result.output)
         assert parsed["ok"] is True
+        assert parsed["data"] == [{"date": row_date, "vo2max": 52.0, "sport": None}]
 
     def test_vo2max_default_to_today(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands.performance.ensure_authenticated")
@@ -178,7 +190,9 @@ class TestPerformanceVo2maxCommand:
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["performance", "vo2max", "--date", "2026-03-11"])
         assert result.exit_code == 0
-        assert "2026-03-11" in result.output or "52.0" in result.output
+        row_date, vo2max = result.output.splitlines()[-1].split()
+        assert row_date == "2026-03-11"
+        assert float(vo2max) == 52.0  # tabulate decides whether 52.0 prints as 52
 
     def test_vo2max_default_limits_output_to_latest_day(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands.performance.ensure_authenticated")

@@ -106,7 +106,7 @@ class TestGetZoneTables:
 
         with pytest.raises(GarminCliError) as exc_info:
             get_zone_tables()
-        assert exc_info.value.error_code != "NOT_FOUND"
+        assert exc_info.value.error_code == "AUTH_FAILED"
 
 
 @pytest.mark.parametrize(
@@ -191,13 +191,16 @@ class TestGetVo2max:
 
 class TestGetAllThresholds:
 
-    def test_returns_dict(self, mocker: Any, sample_all_thresholds_raw: Any) -> None:
+    def test_wrapped_payload_still_returns_threshold_dict(
+        self, mocker: Any, sample_all_thresholds_raw: Any
+    ) -> None:
         mock_garth = MagicMock()
         mock_garth.connectapi.return_value = sample_all_thresholds_raw
         mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
 
         result = get_all_thresholds()
         assert isinstance(result, dict)
+        assert list(result) == ["thresholds"]
 
     def test_http_500_raises_server_error_code(self, mocker: Any) -> None:
         mock_garth = MagicMock()
@@ -209,13 +212,14 @@ class TestGetAllThresholds:
             get_all_thresholds()
         assert exc_info.value.error_code == "SERVER_ERROR"
 
-    def test_empty_thresholds_returns_empty_dict(self, mocker: Any) -> None:
+    def test_empty_payloads_return_empty_threshold_list(self, mocker: Any) -> None:
         mock_garth = MagicMock()
         mock_garth.connectapi.return_value = {}
         mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
 
         result = get_all_thresholds()
-        assert isinstance(result, dict)
+        assert isinstance(result, dict)  # a UserDict would compare equal too
+        assert result == {"thresholds": []}
 
     def test_missing_optional_ftp_does_not_abort_aggregation(self, mocker: Any) -> None:
         mocker.patch(

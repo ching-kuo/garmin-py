@@ -47,7 +47,6 @@ class TestBuildMcpb:
         # Python minimum is stamped from pyproject's requires-python.
         requires = tomllib.loads((build_mcpb.REPO_ROOT / "pyproject.toml").read_text())["project"]["requires-python"]
         minimum = requires.removeprefix(">=")
-        assert requires == f">={minimum}"
         # Claude Desktop checks this against python3 on PATH, so it is the
         # launcher's own floor (see the 3.8 parse test), not requires-python.
         assert manifest["compatibility"]["runtimes"]["python"] == ">=3.8"

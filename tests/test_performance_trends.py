@@ -7,6 +7,7 @@ synthetic).
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from typing import Any
 
@@ -181,17 +182,20 @@ class TestCli:
         assert fetch.call_args.args[2:] == ("cycling", 3)
 
     @pytest.mark.parametrize(
-        "args",
+        ("args", "message"),
         [
-            ["power-curve", "--sport", "running"],
-            ["ftp-history", "--sport", "swimming"],
-            ["fastest-splits", "--bests", "0"],
-            ["fastest-splits", "--bests", "11"],
+            (["power-curve", "--sport", "running"], r"\brunning\b"),
+            (["ftp-history", "--sport", "swimming"], r"\bswimming\b"),
+            (["fastest-splits", "--bests", "0"], r"\b0\b"),
+            (["fastest-splits", "--bests", "11"], r"\b11\b"),
         ],
     )
-    def test_rejects_unsupported_options(self, args: list[str]) -> None:
+    def test_rejects_unsupported_options(self, mocker: Any, args: list[str], message: str) -> None:
+        ensure_authenticated = mocker.patch("garmin_cli.commands._options.ensure_authenticated")
         result = CliRunner(mix_stderr=False).invoke(cli, ["performance", *args, "--days", "7"])
         assert result.exit_code != 0
+        assert re.search(message, result.stderr)
+        ensure_authenticated.assert_not_called()
 
 
 class TestMcp:
@@ -224,19 +228,23 @@ class TestMcp:
             assert value in fetch.call_args.args
 
     @pytest.mark.parametrize(
-        ("tool", "args"),
+        ("tool", "args", "message"),
         [
-            ("performance_power_curve", {"sport": "running"}),
-            ("performance_ftp_history", {"sport": "swimming"}),
-            ("performance_fastest_splits", {"bests_per_distance": 0}),
-            ("performance_fastest_splits", {"bests_per_distance": 11}),
-            ("performance_acclimation", {"end_date": "2027-01-01"}),
+            ("performance_power_curve", {"sport": "running"}, r"\bsport\b"),
+            ("performance_ftp_history", {"sport": "swimming"}, r"\bsport\b"),
+            ("performance_fastest_splits", {"bests_per_distance": 0}, "between 1 and 10, got 0"),
+            ("performance_fastest_splits", {"bests_per_distance": 11}, "between 1 and 10, got 11"),
+            ("performance_acclimation", {"end_date": "2027-01-01"}, "cannot exceed 90 days"),
         ],
     )
-    def test_tool_rejects_invalid_input(self, tool: str, args: dict[str, Any]) -> None:
-        with pytest.raises(ToolError):
+    def test_tool_rejects_invalid_input(
+        self, mocker: Any, tool: str, args: dict[str, Any], message: str
+    ) -> None:
+        ensure_authenticated = mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
+        with pytest.raises(ToolError, match=message):
             _call(
                 create_mcp_server(_config()),
                 tool,
                 {"start_date": "2026-10-01", "end_date": "2026-10-14", **args},
             )
+        ensure_authenticated.assert_not_called()

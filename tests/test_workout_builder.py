@@ -332,17 +332,6 @@ class TestMergeWorkoutPayload:
         result, _ = merge_workout_payload(existing, {"description": "New description"})
         assert result.get("description") == "New description"
 
-    def test_replaces_segments_when_steps_provided(self) -> None:
-        existing = _existing_workout()
-        new_input = {
-            "steps": [
-                {"type": "interval", "duration": {"type": "time", "value": 300}}
-            ]
-        }
-        result, _ = merge_workout_payload(existing, new_input)
-        segments = result["workoutSegments"]
-        assert len(segments) >= 1
-
     def test_recomputes_estimated_duration_when_steps_change(self) -> None:
         existing = _existing_workout()
         result, _ = merge_workout_payload(
