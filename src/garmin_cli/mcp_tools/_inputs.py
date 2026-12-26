@@ -20,9 +20,7 @@ _STRICT = ConfigDict(extra="forbid", strict=True)
 Number = Annotated[int | float, WithJsonSchema({"type": "number"})]
 
 # Literal values are drift-guarded against workout_schema's tables by a test.
-Sport = Literal[
-    "running", "cycling", "swimming", "walking", "multi_sport", "fitness_equipment", "hiking", "other"
-]
+Sport = Literal["running", "cycling", "swimming", "multi_sport", "fitness_equipment", "other"]
 StepType = Literal["warmup", "cooldown", "interval", "recovery", "rest", "repeat"]
 TargetType = Literal["no.target", "open", "heart.rate.zone", "power.zone", "speed.zone", "cadence.zone"]
 

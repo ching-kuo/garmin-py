@@ -567,7 +567,7 @@ def test_unsupported_workout_sport_and_mismatch_reasons_match_interval_mapping(s
 
     zones = serialize_zones({"power": sample_zone_tables_raw["power"]})
     laps = [{"lap_index": 1, "duration_min": 1.0, "avg_power_w": 300}]
-    for workout_sport, reason in (("walking", "power_zone_sport_unsupported"), ("cycling", "power_zone_sport_mismatch")):
+    for workout_sport, reason in (("other", "power_zone_sport_unsupported"), ("cycling", "power_zone_sport_mismatch")):
         workout = _target_workout([_step("interval", {"type": "power.zone", "zone": 3})], sport=workout_sport)
 
         result = compare_activity_targets(

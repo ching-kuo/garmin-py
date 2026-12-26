@@ -164,11 +164,13 @@ def test_update_tolerates_read_only_garmin_fields(mocker: Any) -> None:
         ({**_WORKOUT, "colour": "red"}, "colour"),
         ({**_WORKOUT, "steps": [{"type": "rest", "duration": {"type": "time", "value": "60"}}]}, "value"),
         ({**_WORKOUT, "sport": "rowing"}, "sport"),
+        ({**_WORKOUT, "sport": "walking"}, "sport"),
+        ({**_WORKOUT, "sport": "hiking"}, "sport"),
     ],
 )
 def test_invalid_workout_shape_is_rejected_with_the_path(workout: dict[str, Any], message: str) -> None:
     with pytest.raises(ToolError, match=message):
-        _call(create_mcp_server(_config()), "workout_create", {"workout": workout})
+        _call(create_mcp_server(_config()), "workout_create", {"workout": workout, "dry_run": True})
 
 
 def test_plan_with_inline_workout_passes_and_bad_shape_names_the_path(mocker: Any) -> None:

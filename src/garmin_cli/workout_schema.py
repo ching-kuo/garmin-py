@@ -5,21 +5,22 @@ import math
 from typing import Any, TypeGuard
 
 # Ids per Garmin's /workout-service/workout/types catalog (live 2026-12-25),
-# which garminconnect's SportType matches. walking, hiking and
-# fitness_equipment are not workout sports there (garminconnect: "Garmin
-# cannot store" walking or hiking workouts); their ids here are unverified,
-# and 4, 7 and 6 belong to swimming, yoga and cardio_training. A live create
-# stored swimming as sent; Garmin rejected a multi_sport create (400).
+# which garminconnect's SportType matches. Garmin stores a workout by id and
+# ignores the key sent (live creates, 2026-12-26). fitness_equipment is not in
+# the catalog; its id 6 is stored as cardio_training. Garmin rejected a
+# multi_sport create (400).
 SPORT_TYPES: dict[str, int] = {
     "running": 1,
     "cycling": 2,
     "swimming": 4,
-    "walking": 4,
     "multi_sport": 10,
     "fitness_equipment": 6,
-    "hiking": 7,
     "other": 3,
 }
+
+# Not workout sports in that catalog: with their old ids (4 and 7) Garmin
+# stored these as the sport named here.
+_UNSTORABLE_SPORTS: dict[str, str] = {"walking": "swimming", "hiking": "yoga"}
 
 STEP_TYPES: dict[str, int] = {
     "warmup": 1,
@@ -344,6 +345,11 @@ def validate_workout_input(data: dict, partial: bool = False, *, cap_description
     if not partial or "sport" in data:
         if sport is None:
             errors.append("'sport' is required")
+        elif sport in _UNSTORABLE_SPORTS:
+            errors.append(
+                f"'sport' {sport!r} is not a Garmin workout sport (Garmin stores it as "
+                f"{_UNSTORABLE_SPORTS[sport]}); use 'other'"
+            )
         elif sport not in SPORT_TYPES:
             errors.append(
                 f"'sport' {sport!r} is invalid; must be one of {sorted(SPORT_TYPES)}"

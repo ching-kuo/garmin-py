@@ -58,8 +58,6 @@ class TestValidateWorkoutInput:
             "running",
             "cycling",
             "swimming",
-            "walking",
-            "hiking",
             "fitness_equipment",
             "multi_sport",
             "other",
@@ -70,10 +68,19 @@ class TestValidateWorkoutInput:
         errors = _errors(data)
         assert errors == [], f"Expected no errors for sport={sport!r}, got: {errors}"
 
+    @pytest.mark.parametrize(("sport", "stored_as"), [("walking", "swimming"), ("hiking", "yoga")])
+    @pytest.mark.parametrize("partial", [False, True])
+    def test_sports_garmin_cannot_store_are_rejected(self, sport: str, stored_as: str, partial: bool) -> None:
+        data = {"sport": sport} if partial else {**_minimal_workout(), "sport": sport}
+        (error,) = _errors(data, partial=partial)
+        assert sport in error
+        assert f"stores it as {stored_as}" in error
+        assert "use 'other'" in error
+
     @pytest.mark.parametrize("sport", ["running", "cycling", "swimming", "multi_sport", "other"])
     def test_sport_ids_match_garmin_catalog(self, sport: str) -> None:
         # garminconnect's table agrees with the live /workout-service/workout/types
-        # catalog (probed 2026-12-25); walking, hiking and fitness_equipment are not in it.
+        # catalog (probed 2026-12-25); fitness_equipment is not in it.
         from garminconnect.workout import SportType
 
         assert SPORT_TYPES[sport] == getattr(SportType, sport.upper())

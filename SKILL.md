@@ -351,13 +351,11 @@ The simplified input schema for `workout create` and `workout update`. All field
 | `running` | Running / jogging |
 | `cycling` | Road / mountain cycling |
 | `swimming` | Pool / open water swimming |
-| `walking` | Walking |
-| `hiking` | Hiking |
-| `fitness_equipment` | Gym / strength / treadmill |
+| `fitness_equipment` | Gym / treadmill (Garmin stores it as cardio training) |
 | `multi_sport` | Triathlon / duathlon |
 | `other` | Any other sport |
 
-`walking`, `hiking` and `fitness_equipment` are accepted, but Garmin's workout type catalog has no such sports: the workout may be rejected or stored under another sport. Prefer `other` until this is resolved. `multi_sport` sends the catalog id, but Garmin rejected a `multi_sport` create with `INVALID_INPUT` when tried live on 2026-12-25.
+`walking` and `hiking` are rejected with `INVALID_INPUT`: Garmin has no such workout sports and stored them as swimming and yoga when tried live on 2026-12-26. Use `other` for a walk or hike. `multi_sport` sends the catalog id, but Garmin rejected a `multi_sport` create with `INVALID_INPUT` when tried live on 2026-12-25.
 
 ### Step types
 
