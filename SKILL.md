@@ -331,7 +331,7 @@ An invalid plan is `INVALID_INPUT` before any Garmin call. `plan preview` prints
 
 ## Workout JSON Schema Reference
 
-The simplified input schema for `workout create` and `workout update`. All fields use human-readable string keys — no numeric IDs needed. The schema is closed: an unknown or misspelled key at any level (top-level, step, duration, or target) fails validation with a message naming the key and the allowed keys. An update must include at least one of `name`, `sport`, `description`, or `steps`; `description` is capped at 1024 characters. Updating `steps` without `sport` keeps the workout's stored sport, including Garmin sub-sports such as `trail_running` that this schema cannot set. `steps` describes one segment: updating `steps` on a stored workout with several segments fails with `INVALID_INPUT` (other fields can still be updated). Check `write_compatible` from `workout get` first; when it is false, `write_incompatibilities` lists what a rewrite would lose (for example `multiple_segments`, or `unsupported_step_note` for steps that carry notes).
+The simplified input schema for `workout create` and `workout update`. All fields use human-readable string keys — no numeric IDs needed. The schema is closed: an unknown or misspelled key at any level (top-level, step, duration, or target) fails validation with a message naming the key and the allowed keys. An update must include at least one of `name`, `sport`, `description`, or `steps`; `description` is capped at 1024 characters. Updating `steps` without `sport` keeps the workout's stored sport, including Garmin sub-sports such as `trail_running` that this schema cannot set. `steps` describes one segment: updating `steps` on a stored workout with several segments fails with `INVALID_INPUT` (other fields can still be updated). Check `write_compatible` from `workout get` first; when it is false, `write_incompatibilities` lists what a rewrite would lose (for example `multiple_segments`, `unsupported_step_note` for steps that carry notes, `unsupported_skip_last_rest` for a repeat that skips its last rest, or `unsupported_exercise` for steps with exercise or weight data).
 
 ### Top-level structure
 
@@ -351,11 +351,11 @@ The simplified input schema for `workout create` and `workout update`. All field
 | `running` | Running / jogging |
 | `cycling` | Road / mountain cycling |
 | `swimming` | Pool / open water swimming |
-| `fitness_equipment` | Gym / treadmill (Garmin stores it as cardio training) |
+| `cardio_training` | Gym cardio / fitness equipment |
 | `multi_sport` | Triathlon / duathlon |
 | `other` | Any other sport |
 
-`walking` and `hiking` are rejected with `INVALID_INPUT`: Garmin has no such workout sports and stored them as swimming and yoga when tried live on 2026-12-26. Use `other` for a walk or hike. `multi_sport` sends the catalog id, but Garmin rejected a `multi_sport` create with `INVALID_INPUT` when tried live on 2026-12-25.
+`walking`, `hiking` and `fitness_equipment` are rejected with `INVALID_INPUT`: Garmin has no such workout sports and stored them as swimming, yoga and cardio training when tried live on 2026-12-26. Use `other` for a walk or hike, and `cardio_training` instead of `fitness_equipment`. `multi_sport` sends the catalog id, but Garmin rejected a `multi_sport` create with `INVALID_INPUT` when tried live on 2026-12-25.
 
 ### Step types
 

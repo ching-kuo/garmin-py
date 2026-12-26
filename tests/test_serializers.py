@@ -688,6 +688,56 @@ class TestSerializeWorkoutDetailStructure:
         # Read-only comparisons can opt out: a note does not change the prescription.
         assert serialize_workout_detail(raw, ignore_step_notes=True)[0]["write_projection"] == projection
 
+    @pytest.mark.parametrize(
+        ("repeat_extra", "step_extra", "incompatibility"),
+        [
+            # Live shape of ordinary workouts: the keys are present and null.
+            ({"skipLastRestStep": None},
+             {"category": None, "exerciseName": None, "weightValue": None, "weightUnit": None}, None),
+            ({"skipLastRestStep": False}, {"category": "", "exerciseName": ""}, None),
+            ({}, {"weightUnit": {"unitKey": "kilogram"}}, None),
+            ({"skipLastRestStep": True}, {},
+             {"path": "segments[0].steps[0].skip_last_rest", "reason": "unsupported_skip_last_rest"}),
+            ({}, {"category": "SQUAT"},
+             {"path": "segments[0].steps[0].steps[0].exercise", "reason": "unsupported_exercise"}),
+            ({}, {"exerciseName": "GOBLET_SQUAT"},
+             {"path": "segments[0].steps[0].steps[0].exercise", "reason": "unsupported_exercise"}),
+            ({}, {"weightValue": 0.0},
+             {"path": "segments[0].steps[0].steps[0].exercise", "reason": "unsupported_exercise"}),
+            ({"exerciseName": "GOBLET_SQUAT"}, {},
+             {"path": "segments[0].steps[0].exercise", "reason": "unsupported_exercise"}),
+        ],
+    )
+    @pytest.mark.parametrize("sport", ["running", "cardio_training"])
+    def test_skip_last_rest_and_exercise_block_write_projection(
+        self, sport: str, repeat_extra: dict, step_extra: dict, incompatibility: dict | None
+    ) -> None:
+        raw = {
+            "workoutName": "Circuit",
+            "sportType": {"sportTypeKey": sport},
+            "workoutSegments": [{"workoutSteps": [{
+                "type": "RepeatGroupDTO",
+                "stepType": {"stepTypeKey": "repeat"},
+                "numberOfIterations": 2,
+                "workoutSteps": [{
+                    "type": "ExecutableStepDTO",
+                    "stepType": {"stepTypeKey": "interval"},
+                    "endCondition": {"conditionTypeKey": "time"},
+                    "endConditionValue": 300,
+                    **step_extra,
+                }],
+                **repeat_extra,
+            }]}],
+        }
+
+        # Unlike a step note, these change the prescription, so ignoring notes must not hide them.
+        for ignore_step_notes in (False, True):
+            row = serialize_workout_detail(raw, ignore_step_notes=ignore_step_notes)[0]
+
+            assert row["write_incompatibilities"] == ([incompatibility] if incompatibility else [])
+            assert row["write_compatible"] is (incompatibility is None)
+            assert (row["write_projection"] is None) is (incompatibility is not None)
+
     def test_live_cadence_key_and_null_rest_target_round_trip(self) -> None:
         def step(order: int, step_type: str, **extra: Any) -> dict[str, Any]:
             return {

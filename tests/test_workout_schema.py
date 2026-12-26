@@ -45,6 +45,8 @@ class TestValidateWorkoutInput:
             pytest.param("name", "", "'name' must be a non-empty string", id="empty-name"),
             pytest.param("name", "x" * 257, "'name' must be at most 256 characters", id="name-too-long"),
             pytest.param("sport", "skydiving", "'sport' 'skydiving' is invalid", id="invalid-sport"),
+            pytest.param("sport", ["running"], "'sport' <list> is invalid; must be one of", id="list-sport"),
+            pytest.param("sport", {"a": 1}, "'sport' <dict> is invalid; must be one of", id="dict-sport"),
             pytest.param("steps", [], "'steps' must be a non-empty list", id="empty-steps"),
         ],
     )
@@ -58,7 +60,7 @@ class TestValidateWorkoutInput:
             "running",
             "cycling",
             "swimming",
-            "fitness_equipment",
+            "cardio_training",
             "multi_sport",
             "other",
         ],
@@ -68,19 +70,26 @@ class TestValidateWorkoutInput:
         errors = _errors(data)
         assert errors == [], f"Expected no errors for sport={sport!r}, got: {errors}"
 
-    @pytest.mark.parametrize(("sport", "stored_as"), [("walking", "swimming"), ("hiking", "yoga")])
+    @pytest.mark.parametrize(
+        ("sport", "stored_as", "use"),
+        [
+            ("walking", "swimming", "other"),
+            ("hiking", "yoga", "other"),
+            ("fitness_equipment", "cardio_training", "cardio_training"),
+        ],
+    )
     @pytest.mark.parametrize("partial", [False, True])
-    def test_sports_garmin_cannot_store_are_rejected(self, sport: str, stored_as: str, partial: bool) -> None:
+    def test_sports_garmin_cannot_store_are_rejected(self, sport: str, stored_as: str, use: str, partial: bool) -> None:
         data = {"sport": sport} if partial else {**_minimal_workout(), "sport": sport}
         (error,) = _errors(data, partial=partial)
         assert sport in error
         assert f"stores it as {stored_as}" in error
-        assert "use 'other'" in error
+        assert f"use '{use}'" in error
 
-    @pytest.mark.parametrize("sport", ["running", "cycling", "swimming", "multi_sport", "other"])
+    @pytest.mark.parametrize("sport", SPORT_TYPES)
     def test_sport_ids_match_garmin_catalog(self, sport: str) -> None:
         # garminconnect's table agrees with the live /workout-service/workout/types
-        # catalog (probed 2026-12-25); fitness_equipment is not in it.
+        # catalog (probed 2026-12-25).
         from garminconnect.workout import SportType
 
         assert SPORT_TYPES[sport] == getattr(SportType, sport.upper())
@@ -156,11 +165,43 @@ class TestValidateWorkoutInput:
                 "invalid target type 'invalid.target.type'",
                 id="invalid-target-type",
             ),
+            pytest.param(
+                {"type": ["rest"], "duration": {"type": "time", "value": 60}},
+                "invalid step type <list>",
+                id="list-step-type",
+            ),
+            pytest.param(
+                {"type": "interval", "duration": {"type": ["time"], "value": 60}},
+                "duration type <list> invalid",
+                id="list-duration-type",
+            ),
+            pytest.param(
+                {"type": "interval", "duration": {"type": "time", "value": 300}, "target": {"type": ["open"]}},
+                "invalid target type <list>",
+                id="list-target-type",
+            ),
         ],
     )
     def test_invalid_step_returns_error(self, step: dict, message: str) -> None:
         errors = _errors({**_minimal_workout(), "steps": [step]})
         assert any(message in error for error in errors), errors
+
+    def test_shared_nested_value_gives_short_messages(self) -> None:
+        # YAML anchors build this from a few lines; its repr doubles per level.
+        value: list = ["x"]
+        for _ in range(12):
+            value = [value, value]
+        duration = {"type": "time", "value": 60}
+        steps = [
+            {"type": value, "duration": duration},
+            {"type": "interval", "duration": {**duration, "type": value}, "target": {"type": value}},
+            {"type": "repeat", "count": value, "steps": [{"type": "interval", "duration": duration}]},
+        ]
+
+        lengths = [len(error) for error in _errors({"name": "W", "sport": value, "steps": steps})]
+
+        assert len(lengths) == 5
+        assert max(lengths) < 300, lengths
 
     @pytest.mark.parametrize("field", ["name", "sport"])
     def test_partial_mode_allows_missing_field(self, field: str) -> None:

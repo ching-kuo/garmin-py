@@ -104,7 +104,8 @@ def register_workout_tools(mcp: MCPServer, config: CliConfig) -> None:
         dry_run=true returns the Garmin payload without any Garmin call. Rule
         violations return a row ok=false, error_code INVALID_INPUT, errors[];
         success returns ok=true, action "created", workout_id. Garmin has no
-        walking or hiking workout sport; use "other" for those.
+        walking or hiking workout sport; use "other" for those, and
+        "cardio_training" for fitness equipment.
         """
         data = cast(dict[str, Any], workout)
         base = WriteLogEvent(

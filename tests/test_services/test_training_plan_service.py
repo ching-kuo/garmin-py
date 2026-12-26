@@ -13,6 +13,7 @@ from garmin_cli.serializers import serialize_workout_detail
 from garmin_cli.services.plan_apply import calendar_with_projections
 from garmin_cli.services.training_plan import blocking_occupants, preview_training_plan, validate_training_plan
 from garmin_cli.workout_builder import build_garmin_payload
+from garmin_cli.workout_schema import SPORT_TYPES
 
 
 def _plan() -> dict:
@@ -179,6 +180,27 @@ def test_preview_keeps_an_applied_inline_workout_with_open_target() -> None:
 
     assert [operation["action"] for operation in result["operations"]] == ["keep"]
     assert result["conflicts"] == []
+
+
+@pytest.mark.parametrize("sport", SPORT_TYPES)
+def test_preview_keeps_an_applied_inline_workout_of_every_sport(sport: str) -> None:
+    workout = {
+        "name": "Session",
+        "sport": sport,
+        "steps": [{"type": "interval", "duration": {"type": "time", "value": 600}}],
+    }
+    payload = {**build_garmin_payload(workout), "workoutId": 10}
+    # Garmin stores the id and reads back its own key for it (ids live-probed 2026-12-25).
+    stored_keys = {1: "running", 2: "cycling", 3: "other", 4: "swimming", 6: "cardio_training", 10: "multi_sport"}
+    payload["sportType"]["sportTypeKey"] = stored_keys[payload["sportType"]["sportTypeId"]]
+    projection = serialize_workout_detail(payload)[0]["write_projection"]
+    plan = _plan()
+    plan["entries"] = [{"entry_id": "run-1", "date": "2026-07-10", "workout": workout}]
+
+    result = preview_training_plan(plan, [_scheduled("2026-07-10", 10, 99)], {10: projection})
+
+    assert result["conflicts"] == []
+    assert [operation["action"] for operation in result["operations"]] == ["keep"]
 
 
 def test_plan_with_custom_range_targets_validates_and_reapplies_as_keep() -> None:
@@ -384,6 +406,33 @@ def test_projection_fetch_propagates_non_not_found_errors(mocker: Any) -> None:
 
     with pytest.raises(GarminCliError, match="Server error"):
         calendar_with_projections(date(2026, 7, 1), date(2026, 7, 7))
+
+
+@pytest.mark.parametrize(
+    ("repeat_extra", "step_extra"),
+    [({"skipLastRestStep": True}, {}), ({}, {"category": "SQUAT"})],
+)
+def test_stored_workout_a_rewrite_would_change_is_a_conflict_not_a_keep(
+    mocker: Any, repeat_extra: dict[str, Any], step_extra: dict[str, Any]
+) -> None:
+    step = {"type": "interval", "duration": {"type": "time", "value": 60}}
+    workout = {"name": "Circuit", "sport": "running", "steps": [{"type": "repeat", "count": 3, "steps": [step]}]}
+    stored = {**build_garmin_payload(workout), "workoutId": 10}
+    repeat = stored["workoutSegments"][0]["workoutSteps"][0]
+    repeat.update(repeat_extra)
+    repeat["workoutSteps"][0].update(step_extra)
+    mocker.patch(
+        "garmin_cli.services.schedule_writes.get_calendar_range",
+        return_value=[{"date": "2026-07-10", "workoutId": 10, "workoutScheduleId": 99}],
+    )
+    mocker.patch("garmin_cli.services.plan_apply.get_workout", return_value=stored)
+    plan = _plan()
+    plan["entries"] = [{"entry_id": "run-1", "date": "2026-07-10", "workout": workout}]
+
+    result = preview_training_plan(plan, *calendar_with_projections(date(2026, 7, 1), date(2026, 7, 14)))
+
+    assert result["conflicts"] == [{"entry_id": "run-1", "reason": "destination_occupied"}]
+    assert "keep" not in [operation["action"] for operation in result["operations"]]
 
 
 def _scheduled_rows(workout_ids: list[int]) -> list[dict[str, Any]]:

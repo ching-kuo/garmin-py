@@ -164,8 +164,9 @@ def test_update_tolerates_read_only_garmin_fields(mocker: Any) -> None:
         ({**_WORKOUT, "colour": "red"}, "colour"),
         ({**_WORKOUT, "steps": [{"type": "rest", "duration": {"type": "time", "value": "60"}}]}, "value"),
         ({**_WORKOUT, "sport": "rowing"}, "sport"),
-        ({**_WORKOUT, "sport": "walking"}, "sport"),
-        ({**_WORKOUT, "sport": "hiking"}, "sport"),
+        ({**_WORKOUT, "sport": "walking"}, r"workout\.sport"),
+        ({**_WORKOUT, "sport": "hiking"}, r"workout\.sport"),
+        ({**_WORKOUT, "sport": "fitness_equipment"}, r"workout\.sport"),
     ],
 )
 def test_invalid_workout_shape_is_rejected_with_the_path(workout: dict[str, Any], message: str) -> None:

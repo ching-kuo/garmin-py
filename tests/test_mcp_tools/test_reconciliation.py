@@ -139,6 +139,64 @@ def test_targets_mode_fetches_bounded_stream_only_when_laps_cannot_answer(
     assert result["provenance"]["sample_budget"] == 1000
 
 
+@pytest.mark.parametrize(
+    ("repeat_extra", "step_extra"),
+    [({"skipLastRestStep": True}, {}), ({}, {"category": "RUN", "exerciseName": "RUN"})],
+)
+def test_targets_mode_scores_a_workout_that_only_a_rewrite_would_damage(
+    mocker: Any, repeat_extra: dict, step_extra: dict
+) -> None:
+    activity = {
+        "activityId": 1,
+        "startTimeLocal": "2026-07-10T08:00:00",
+        "activityType": {"typeKey": "running"},
+        "metadataDTO": {"associatedWorkoutId": 10},
+    }
+    workout = {
+        "workoutId": 10,
+        "workoutName": "Intervals",
+        "sportType": {"sportTypeKey": "running"},
+        "workoutSegments": [{"workoutSteps": [{
+            "type": "RepeatGroupDTO",
+            "stepType": {"stepTypeKey": "repeat"},
+            "numberOfIterations": 2,
+            "workoutSteps": [{
+                "type": "ExecutableStepDTO",
+                "stepType": {"stepTypeKey": "interval"},
+                "endCondition": {"conditionTypeKey": "time"},
+                "endConditionValue": 300,
+                "targetType": {"workoutTargetTypeKey": "heart.rate.zone"},
+                "zoneNumber": 4,
+                **step_extra,
+            }],
+            **repeat_extra,
+        }]}],
+    }
+    mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
+    for name, value in {
+        "get_calendar_range": [{"date": "2026-07-10", "workoutId": 10, "workoutTypeKey": "running"}],
+        "list_activities": [activity],
+        "get_activity": activity,
+        "get_workout": workout,
+        "get_activity_splits": {"lapDTOs": [{"lapIndex": n, "duration": 300, "averageHR": 160} for n in (1, 2)]},
+        "get_activity_hr_in_timezones": [
+            {"zoneNumber": 4, "zoneLowBoundary": 150, "secsInZone": 600},
+            {"zoneNumber": 5, "zoneLowBoundary": 170, "secsInZone": 0},
+        ],
+    }.items():
+        mocker.patch(f"garmin_cli.services.plan_reconcile.{name}", return_value=value)
+
+    result = _call(
+        create_mcp_server(_config()),
+        "training_plan_reconcile",
+        {"start_date": "2026-07-01", "end_date": "2026-07-14", "detail": "targets"},
+    )
+
+    comparison = result["entries"][0]["target_comparison"]
+    assert comparison.get("reason") is None
+    assert [target["time_in_band_pct"] for target in comparison["targets"]] == [100.0]
+
+
 def _power_zone_reconcile(
     mocker: Any, rides: list[tuple[str, str, str, int]], power_zones: Any
 ) -> tuple[dict, Any, Any]:

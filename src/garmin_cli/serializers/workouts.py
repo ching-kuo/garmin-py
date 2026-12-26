@@ -164,6 +164,10 @@ def _has_secondary_target(step: dict[str, Any]) -> bool:
     )
 
 
+def _has_exercise(step: dict[str, Any]) -> bool:
+    return bool(step.get("category") or step.get("exerciseName")) or step.get("weightValue") is not None
+
+
 def _repeat_count(step: dict[str, Any]) -> Any:
     """Return a repeat group's iteration count as an ``int`` when possible.
 
@@ -220,6 +224,8 @@ def _normalize_workout_step(step: dict[str, Any]) -> dict[str, Any]:
 
 
 _STEP_NOTE_REASON = "unsupported_step_note"
+_SKIP_LAST_REST_REASON = "unsupported_skip_last_rest"
+_EXERCISE_REASON = "unsupported_exercise"
 
 
 def _workout_step_to_write_input(
@@ -230,10 +236,18 @@ def _workout_step_to_write_input(
         reasons.append({"path": path, "reason": "unsupported_step_type"})
         return None
     raw = step.get("raw")
-    if isinstance(raw, dict) and str(raw.get("description") or "").strip():
+    if not isinstance(raw, dict):
+        raw = {}
+    if str(raw.get("description") or "").strip():
         # The write schema has no step note; a rewrite would drop it.
         reasons.append({"path": f"{path}.description", "reason": _STEP_NOTE_REASON})
+    if _has_exercise(raw):
+        # The write schema has no exercise or weight; a rewrite would drop them.
+        reasons.append({"path": f"{path}.exercise", "reason": _EXERCISE_REASON})
     if step_type == "repeat":
+        if raw.get("skipLastRestStep") is True:
+            # The builder always sends False; a rewrite would add a final rest.
+            reasons.append({"path": f"{path}.skip_last_rest", "reason": _SKIP_LAST_REST_REASON})
         if repeat_depth:
             reasons.append({"path": path, "reason": "nested_repeat"})
             return None
@@ -262,7 +276,7 @@ def _workout_step_to_write_input(
         reasons.append({"path": f"{path}.duration.value", "reason": "invalid_duration"})
         return None
 
-    if isinstance(raw, dict) and _has_secondary_target(raw):
+    if _has_secondary_target(raw):
         # The write schema has no secondary target; a rewrite would drop it.
         reasons.append({"path": f"{path}.secondary_target", "reason": "unsupported_secondary_target"})
         return None
@@ -298,7 +312,7 @@ def _workout_step_to_write_input(
 
 
 def _write_projection(
-    workout: dict[str, Any], row: dict[str, Any], ignore_step_notes: bool
+    workout: dict[str, Any], row: dict[str, Any], ignored_reasons: tuple[str, ...]
 ) -> tuple[dict[str, Any] | None, list[dict[str, str]]]:
     reasons: list[dict[str, str]] = []
     segments = row["segments"]
@@ -312,8 +326,7 @@ def _write_projection(
         _workout_step_to_write_input(step, f"segments[0].steps[{index}]", reasons)
         for index, step in enumerate(normalized_steps)
     ]
-    if ignore_step_notes:
-        reasons = [item for item in reasons if item["reason"] != _STEP_NOTE_REASON]
+    reasons = [item for item in reasons if item["reason"] not in ignored_reasons]
     if reasons or any(step is None for step in steps):
         return None, reasons
     projection: dict[str, Any] = {
@@ -352,12 +365,22 @@ def _legacy_flat_step(step: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def serialize_workout_detail(raw: Any, *, ignore_step_notes: bool = False) -> list[dict[str, Any]]:
+def serialize_workout_detail(
+    raw: Any, *, ignore_step_notes: bool = False, ignore_rewrite_losses: bool = False
+) -> list[dict[str, Any]]:
     """Serialize one stored workout, with a write projection when it can be rewritten without loss.
 
     *ignore_step_notes* keeps the projection of a workout whose only loss is
     step notes. Use it only to compare the prescription, never to write back.
+    *ignore_rewrite_losses* also ignores a skipped last rest and exercise or
+    weight data. Use it only to read the targets: the projection may then
+    describe a different workout.
     """
+    ignored_reasons: tuple[str, ...] = ()
+    if ignore_rewrite_losses:
+        ignored_reasons = (_STEP_NOTE_REASON, _SKIP_LAST_REST_REASON, _EXERCISE_REASON)
+    elif ignore_step_notes:
+        ignored_reasons = (_STEP_NOTE_REASON,)
     workout = raw if isinstance(raw, dict) else {}
     row = _normalize_workout_base(workout)
     segments: list[dict[str, Any]] = []
@@ -388,7 +411,7 @@ def serialize_workout_detail(raw: Any, *, ignore_step_notes: bool = False) -> li
     row["steps_summary"] = " > ".join(
         step_type for step in structured_steps if (step_type := step.get("step_type"))
     )
-    projection, reasons = _write_projection(workout, row, ignore_step_notes)
+    projection, reasons = _write_projection(workout, row, ignored_reasons)
     row["write_compatible"] = projection is not None
     row["write_projection"] = projection
     row["write_incompatibilities"] = reasons

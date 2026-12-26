@@ -6,21 +6,24 @@ from typing import Any, TypeGuard
 
 # Ids per Garmin's /workout-service/workout/types catalog (live 2026-12-25),
 # which garminconnect's SportType matches. Garmin stores a workout by id and
-# ignores the key sent (live creates, 2026-12-26). fitness_equipment is not in
-# the catalog; its id 6 is stored as cardio_training. Garmin rejected a
+# ignores the key sent (live creates, 2026-12-26). Garmin rejected a
 # multi_sport create (400).
 SPORT_TYPES: dict[str, int] = {
     "running": 1,
     "cycling": 2,
     "swimming": 4,
     "multi_sport": 10,
-    "fitness_equipment": 6,
+    "cardio_training": 6,
     "other": 3,
 }
 
-# Not workout sports in that catalog: with their old ids (4 and 7) Garmin
-# stored these as the sport named here.
-_UNSTORABLE_SPORTS: dict[str, str] = {"walking": "swimming", "hiking": "yoga"}
+# Not workout sports in that catalog: sport -> (what Garmin stored it as with
+# its old id 4, 7 or 6, the sport to use instead).
+_UNSTORABLE_SPORTS: dict[str, tuple[str, str]] = {
+    "walking": ("swimming", "other"),
+    "hiking": ("yoga", "other"),
+    "fitness_equipment": ("cardio_training", "cardio_training"),
+}
 
 STEP_TYPES: dict[str, int] = {
     "warmup": 1,
@@ -140,6 +143,11 @@ def unknown_key_errors(value: dict, allowed: frozenset[str], path: str) -> list[
     ]
 
 
+def _shown(value: object) -> str:
+    """The repr of a scalar, else the type name: YAML anchors can make a container's repr huge."""
+    return repr(value) if value is None or isinstance(value, (str, int, float)) else f"<{type(value).__name__}>"
+
+
 def _validate_target(target: object, index: int, prefix: str) -> list[str]:
     errors: list[str] = []
 
@@ -148,9 +156,9 @@ def _validate_target(target: object, index: int, prefix: str) -> list[str]:
         return errors
 
     target_type = target.get("type")
-    if target_type not in TARGET_TYPES:
+    if not isinstance(target_type, str) or target_type not in TARGET_TYPES:
         errors.append(
-            f"{prefix}[{index}]: invalid target type {target_type!r}; "
+            f"{prefix}[{index}]: invalid target type {_shown(target_type)}; "
             f"must be one of {sorted(TARGET_TYPES)}"
         )
         return errors
@@ -216,9 +224,9 @@ def _validate_step(
         return errors
 
     step_type = step.get("type")
-    if step_type not in STEP_TYPES:
+    if not isinstance(step_type, str) or step_type not in STEP_TYPES:
         errors.append(
-            f"{prefix}[{index}]: invalid step type {step_type!r}; "
+            f"{prefix}[{index}]: invalid step type {_shown(step_type)}; "
             f"must be one of {sorted(STEP_TYPES)}"
         )
     step_fields = _REPEAT_STEP_FIELDS if step_type == "repeat" else _STEP_FIELDS
@@ -232,7 +240,7 @@ def _validate_step(
             errors.append(f"{prefix}[{index}]: repeat step missing required field 'count'")
         elif isinstance(count, bool) or not isinstance(count, int) or count < 1 or count > 99:
             errors.append(
-                f"{prefix}[{index}]: repeat 'count' must be an integer between 1 and 99, got {count!r}"
+                f"{prefix}[{index}]: repeat 'count' must be an integer between 1 and 99, got {_shown(count)}"
             )
 
         nested_steps = step.get("steps")
@@ -257,9 +265,9 @@ def _validate_step(
         elif isinstance(duration, dict):
             errors.extend(unknown_key_errors(duration, _DURATION_FIELDS, f"{prefix}[{index}].duration"))
             dur_type = duration.get("type")
-            if dur_type not in _VALID_DURATION_TYPES:
+            if not isinstance(dur_type, str) or dur_type not in _VALID_DURATION_TYPES:
                 errors.append(
-                    f"{prefix}[{index}]: duration type {dur_type!r} invalid; "
+                    f"{prefix}[{index}]: duration type {_shown(dur_type)} invalid; "
                     f"must be one of {sorted(_VALID_DURATION_TYPES)}"
                 )
             if "value" not in duration:
@@ -345,14 +353,14 @@ def validate_workout_input(data: dict, partial: bool = False, *, cap_description
     if not partial or "sport" in data:
         if sport is None:
             errors.append("'sport' is required")
-        elif sport in _UNSTORABLE_SPORTS:
+        elif isinstance(sport, str) and sport in _UNSTORABLE_SPORTS:
+            stored_as, use = _UNSTORABLE_SPORTS[sport]
             errors.append(
-                f"'sport' {sport!r} is not a Garmin workout sport (Garmin stores it as "
-                f"{_UNSTORABLE_SPORTS[sport]}); use 'other'"
+                f"'sport' {sport!r} is not a Garmin workout sport (Garmin stores it as {stored_as}); use {use!r}"
             )
-        elif sport not in SPORT_TYPES:
+        elif not isinstance(sport, str) or sport not in SPORT_TYPES:
             errors.append(
-                f"'sport' {sport!r} is invalid; must be one of {sorted(SPORT_TYPES)}"
+                f"'sport' {_shown(sport)} is invalid; must be one of {sorted(SPORT_TYPES)}"
             )
 
     steps = data.get("steps")
