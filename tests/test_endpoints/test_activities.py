@@ -30,6 +30,47 @@ from garmin_cli.exceptions import GarminCliError
 from tests.helpers import make_http_error as _http_error
 
 
+@pytest.mark.parametrize(
+    ("fetch", "kwargs"),
+    [
+        (list_activities, {"limit": 10, "start": 0, "activity_type": None, "search": None}),
+        (get_activity, {"activity_id": 99999999}),
+        (get_activity_weather, {"activity_id": 99999999}),
+    ],
+    ids=["list_activities", "get_activity", "get_activity_weather"],
+)
+def test_http_404_raises_not_found_error_code(mocker: Any, fetch: Any, kwargs: dict[str, Any]) -> None:
+    mock_garth = MagicMock()
+    mock_garth.connectapi.side_effect = _http_error(404)
+    mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
+
+    with pytest.raises(GarminCliError) as exc_info:
+        fetch(**kwargs)
+    assert exc_info.value.error_code == "NOT_FOUND"
+
+
+@pytest.mark.parametrize("invalid", [-1, "abc", "12.5", "not_a_number"])
+@pytest.mark.parametrize(
+    ("fetch", "backend_method"),
+    [
+        (get_activity_typed_splits, "get_activity_typed_splits"),
+        (get_activity_hr_in_timezones, "get_activity_hr_in_timezones"),
+        (get_activity_details, "get_activity_details"),
+    ],
+    ids=["typed_splits", "hr_in_timezones", "details"],
+)
+def test_invalid_id_raises_invalid_input_without_api_call(
+    mocker: Any, fetch: Any, backend_method: str, invalid: Any
+) -> None:
+    mock_garth = MagicMock()
+    mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
+
+    with pytest.raises(GarminCliError) as exc_info:
+        fetch(invalid)
+    assert exc_info.value.error_code == "INVALID_INPUT"
+    getattr(mock_garth, backend_method).assert_not_called()
+
+
 class TestListActivities:
 
     def test_returns_list(self, mocker: Any, sample_activities_list_raw: Any) -> None:
@@ -48,53 +89,27 @@ class TestListActivities:
         result = list_activities(limit=10, start=0, activity_type=None, search=None)
         assert result == []
 
-    def test_http_404_raises_not_found_error_code(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.side_effect = _http_error(404)
-        mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            list_activities(limit=10, start=0, activity_type=None, search=None)
-        assert exc_info.value.error_code == "NOT_FOUND"
-
-    def test_passes_start_date_param(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.return_value = []
-        mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
-
-        list_activities(
-            limit=10, start=0, activity_type=None, search=None,
-            start_date=date(2026, 3, 1), end_date=None,
-        )
-        call_kwargs = mock_garth.connectapi.call_args
-        params = call_kwargs[1]["params"] if "params" in call_kwargs[1] else call_kwargs[0][1]
-        assert params["startDate"] == "2026-03-01"
-        assert "endDate" not in params
-
-    def test_passes_both_date_params(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("dates", "expected"),
+        [
+            ({"start_date": date(2026, 3, 1), "end_date": None}, {"startDate": "2026-03-01"}),
+            (
+                {"start_date": date(2026, 3, 1), "end_date": date(2026, 3, 10)},
+                {"startDate": "2026-03-01", "endDate": "2026-03-10"},
+            ),
+            ({}, {}),
+        ],
+        ids=["start_only", "both", "default"],
+    )
+    def test_date_params(self, mocker: Any, dates: dict[str, Any], expected: dict[str, str]) -> None:
         mock_garth = MagicMock()
         mock_garth.connectapi.return_value = []
         mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
 
-        list_activities(
-            limit=10, start=0, activity_type=None, search=None,
-            start_date=date(2026, 3, 1), end_date=date(2026, 3, 10),
-        )
+        list_activities(limit=10, start=0, activity_type=None, search=None, **dates)
         call_kwargs = mock_garth.connectapi.call_args
         params = call_kwargs[1]["params"] if "params" in call_kwargs[1] else call_kwargs[0][1]
-        assert params["startDate"] == "2026-03-01"
-        assert params["endDate"] == "2026-03-10"
-
-    def test_no_date_params_by_default(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.return_value = []
-        mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
-
-        list_activities(limit=10, start=0, activity_type=None, search=None)
-        call_kwargs = mock_garth.connectapi.call_args
-        params = call_kwargs[1]["params"] if "params" in call_kwargs[1] else call_kwargs[0][1]
-        assert "startDate" not in params
-        assert "endDate" not in params
+        assert {key: params[key] for key in ("startDate", "endDate") if key in params} == expected
 
 
 class TestGetActivity:
@@ -106,15 +121,6 @@ class TestGetActivity:
 
         result = get_activity(12345678)
         assert result is not None
-
-    def test_http_404_raises_not_found_error_code(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.side_effect = _http_error(404)
-        mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            get_activity(99999999)
-        assert exc_info.value.error_code == "NOT_FOUND"
 
     def test_string_activity_id_handled(self, mocker: Any) -> None:
         mock_garth = MagicMock()
@@ -135,15 +141,6 @@ class TestGetActivityWeather:
 
         result = get_activity_weather(12345678)
         assert result is not None
-
-    def test_http_404_raises_not_found_error_code(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.side_effect = _http_error(404)
-        mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            get_activity_weather(99999999)
-        assert exc_info.value.error_code == "NOT_FOUND"
 
 
 class TestGetActivitySplits:
@@ -190,36 +187,13 @@ class TestGetActivityTypedSplits:
         assert "lengthDTOs" in result
         assert result["lengthDTOs"][0]["swolf"] == 38
 
-    def test_returns_empty_dict_when_backend_returns_none(self, mocker: Any) -> None:
+    @pytest.mark.parametrize("response", [None, {}])
+    def test_returns_empty_dict_for_empty_response(self, mocker: Any, response: Any) -> None:
         mock_garth = MagicMock()
-        mock_garth.get_activity_typed_splits.return_value = None
+        mock_garth.get_activity_typed_splits.return_value = response
         mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
 
         assert get_activity_typed_splits(1) == {}
-
-    def test_returns_empty_dict_for_empty_response(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.get_activity_typed_splits.return_value = {}
-        mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
-
-        assert get_activity_typed_splits(1) == {}
-
-    def test_negative_id_is_rejected(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
-
-        with pytest.raises(GarminCliError):
-            get_activity_typed_splits(-1)
-        mock_garth.get_activity_typed_splits.assert_not_called()
-
-    @pytest.mark.parametrize("invalid", ["abc", "12.5", "not_a_number"])
-    def test_non_numeric_id_raises_invalid_input(self, mocker: Any, invalid: str) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            get_activity_typed_splits(invalid)
-        assert exc_info.value.error_code == "INVALID_INPUT"
 
     def test_http_404_raises_not_found(self, mocker: Any) -> None:
         mock_garth = MagicMock()
@@ -246,55 +220,24 @@ class TestGetActivityHrInTimezones:
         assert isinstance(result, list)
         assert result[0]["zoneNumber"] == 1
 
-    def test_returns_empty_list_when_none(self, mocker: Any) -> None:
+    @pytest.mark.parametrize("response", [None, {}])
+    def test_returns_empty_list_when_no_zones(self, mocker: Any, response: Any) -> None:
         mock_garth = MagicMock()
-        mock_garth.get_activity_hr_in_timezones.return_value = None
+        mock_garth.get_activity_hr_in_timezones.return_value = response
         mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
 
         assert get_activity_hr_in_timezones(1) == []
 
-    def test_returns_empty_list_for_unexpected_dict(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(("wrapper_key", "seconds"), [("timeInZones", 120), ("zones", 60)])
+    def test_unwraps_dict_with_wrapper_key(self, mocker: Any, wrapper_key: str, seconds: int) -> None:
+        """Some upstream releases wrap zones under a key such as ``timeInZones``."""
+        zones_list = [{"zoneNumber": 1, "secsInZone": seconds}]
         mock_garth = MagicMock()
-        mock_garth.get_activity_hr_in_timezones.return_value = {}
-        mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
-
-        assert get_activity_hr_in_timezones(1) == []
-
-    def test_unwraps_dict_with_time_in_zones_key(self, mocker: Any) -> None:
-        """Some upstream releases wrap zones under a ``timeInZones`` key."""
-        zones_list = [{"zoneNumber": 1, "secsInZone": 120}]
-        mock_garth = MagicMock()
-        mock_garth.get_activity_hr_in_timezones.return_value = {"timeInZones": zones_list}
+        mock_garth.get_activity_hr_in_timezones.return_value = {wrapper_key: zones_list}
         mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
 
         result = get_activity_hr_in_timezones(1)
         assert result == zones_list
-
-    def test_unwraps_dict_with_zones_key(self, mocker: Any) -> None:
-        zones_list = [{"zoneNumber": 1, "secsInZone": 60}]
-        mock_garth = MagicMock()
-        mock_garth.get_activity_hr_in_timezones.return_value = {"zones": zones_list}
-        mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
-
-        result = get_activity_hr_in_timezones(1)
-        assert result == zones_list
-
-    def test_negative_id_rejected(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
-
-        with pytest.raises(GarminCliError):
-            get_activity_hr_in_timezones(-1)
-        mock_garth.get_activity_hr_in_timezones.assert_not_called()
-
-    @pytest.mark.parametrize("invalid", ["abc", "12.5"])
-    def test_non_numeric_id_raises_invalid_input(self, mocker: Any, invalid: str) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            get_activity_hr_in_timezones(invalid)
-        assert exc_info.value.error_code == "INVALID_INPUT"
 
 
 class TestGetActivityDetails:
@@ -318,56 +261,26 @@ class TestGetActivityDetails:
 
         assert get_activity_details(1) == {}
 
-    def test_negative_id_rejected(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
 
-        with pytest.raises(GarminCliError):
-            get_activity_details(-1)
-        mock_garth.get_activity_details.assert_not_called()
-
-    @pytest.mark.parametrize("invalid", ["abc", "12.5"])
-    def test_non_numeric_id_raises_invalid_input(self, mocker: Any, invalid: str) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            get_activity_details(invalid)
-        assert exc_info.value.error_code == "INVALID_INPUT"
-
-
-class TestIsMultisportParent:
-
-    def test_detects_top_level_flag(self) -> None:
-        activity = {"isMultiSportParent": True, "activityType": {"typeKey": "running"}}
-        assert is_multisport_parent(activity) is True
-
-    def test_detects_metadata_flag(self) -> None:
-        activity = {"metadataDTO": {"isMultiSportParent": True}, "activityType": {"typeKey": "running"}}
-        assert is_multisport_parent(activity) is True
-
-    def test_detects_multi_sport_type_key(self) -> None:
-        activity = {"activityType": {"typeKey": "multi_sport"}}
-        assert is_multisport_parent(activity) is True
-
-    def test_detects_multisport_type_key(self) -> None:
-        activity = {"activityType": {"typeKey": "multisport"}}
-        assert is_multisport_parent(activity) is True
-
-    def test_detects_child_ids_only(self) -> None:
-        activity = {"childIds": [111, 222], "activityType": {"typeKey": "running"}}
-        assert is_multisport_parent(activity) is True
-
-    def test_detects_metadata_child_ids_only(self) -> None:
-        activity = {"metadataDTO": {"childIds": [111, 222]}}
-        assert is_multisport_parent(activity) is True
-
-    def test_false_for_regular_activity(self) -> None:
-        activity = {"activityType": {"typeKey": "running"}, "isMultiSportParent": False}
-        assert is_multisport_parent(activity) is False
-
-    def test_false_for_empty(self) -> None:
-        assert is_multisport_parent({}) is False
+@pytest.mark.parametrize(
+    ("activity", "expected"),
+    [
+        ({"isMultiSportParent": True, "activityType": {"typeKey": "running"}}, True),
+        ({"metadataDTO": {"isMultiSportParent": True}, "activityType": {"typeKey": "running"}}, True),
+        ({"activityType": {"typeKey": "multi_sport"}}, True),
+        ({"activityType": {"typeKey": "multisport"}}, True),
+        ({"childIds": [111, 222], "activityType": {"typeKey": "running"}}, True),
+        ({"metadataDTO": {"childIds": [111, 222]}}, True),
+        ({"activityType": {"typeKey": "running"}, "isMultiSportParent": False}, False),
+        ({}, False),
+    ],
+    ids=[
+        "top_level_flag", "metadata_flag", "multi_sport_type_key", "multisport_type_key",
+        "child_ids_only", "metadata_child_ids_only", "regular_activity", "empty",
+    ],
+)
+def test_is_multisport_parent(activity: dict[str, Any], expected: bool) -> None:
+    assert is_multisport_parent(activity) is expected
 
 
 class TestGetMultisportChildren:
@@ -568,33 +481,19 @@ class TestUploadActivity:
         assert exc_info.value.error_code == "SERVER_ERROR"
         assert mock_garth.upload_activity.call_count == 1
 
-    def test_missing_file_raises_invalid_input(self, mocker: Any, tmp_path: Any) -> None:
+    @pytest.mark.parametrize(
+        ("name", "message"),
+        [("nope.fit", "File not found"), ("", "not a file"), ("data.csv", "Unsupported file extension")],
+        ids=["missing_file", "directory", "unsupported_extension"],
+    )
+    def test_bad_path_raises_invalid_input(self, mocker: Any, tmp_path: Any, name: str, message: str) -> None:
+        if name == "data.csv":
+            (tmp_path / name).write_text("x")
         mock_garth = MagicMock()
         mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
 
-        with pytest.raises(GarminCliError) as exc:
-            upload_activity(str(tmp_path / "nope.fit"))
-
-        assert exc.value.error_code == "INVALID_INPUT"
-        mock_garth.upload_activity.assert_not_called()
-
-    def test_directory_path_raises_invalid_input(self, mocker: Any, tmp_path: Any) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc:
-            upload_activity(str(tmp_path))
-
-        assert exc.value.error_code == "INVALID_INPUT"
-
-    def test_unsupported_extension_raises_invalid_input(self, mocker: Any, tmp_path: Any) -> None:
-        f = tmp_path / "data.csv"
-        f.write_text("x")
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.endpoints.activities.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc:
-            upload_activity(str(f))
+        with pytest.raises(GarminCliError, match=message) as exc:
+            upload_activity(str(tmp_path / name))
 
         assert exc.value.error_code == "INVALID_INPUT"
         mock_garth.upload_activity.assert_not_called()

@@ -29,32 +29,28 @@ class TestValidateWorkoutInput:
         errors = _errors(_minimal_workout())
         assert errors == []
 
-    def test_missing_name_returns_error(self) -> None:
+    @pytest.mark.parametrize(
+        ("field", "message"),
+        [("name", "'name' is required"), ("sport", "'sport' is required"), ("steps", "'steps' is required")],
+    )
+    def test_missing_top_level_field_returns_error(self, field: str, message: str) -> None:
         data = _minimal_workout()
-        del data["name"]
+        del data[field]
         errors = _errors(data)
-        assert len(errors) >= 1
+        assert any(message in error for error in errors), errors
 
-    def test_empty_name_returns_error(self) -> None:
-        data = {**_minimal_workout(), "name": ""}
-        errors = _errors(data)
-        assert len(errors) >= 1
-
-    def test_name_too_long_returns_error(self) -> None:
-        data = {**_minimal_workout(), "name": "x" * 257}
-        errors = _errors(data)
-        assert len(errors) >= 1
-
-    def test_missing_sport_returns_error(self) -> None:
-        data = _minimal_workout()
-        del data["sport"]
-        errors = _errors(data)
-        assert len(errors) >= 1
-
-    def test_invalid_sport_returns_error(self) -> None:
-        data = {**_minimal_workout(), "sport": "skydiving"}
-        errors = _errors(data)
-        assert len(errors) >= 1
+    @pytest.mark.parametrize(
+        ("field", "value", "message"),
+        [
+            pytest.param("name", "", "'name' must be a non-empty string", id="empty-name"),
+            pytest.param("name", "x" * 257, "'name' must be at most 256 characters", id="name-too-long"),
+            pytest.param("sport", "skydiving", "'sport' 'skydiving' is invalid", id="invalid-sport"),
+            pytest.param("steps", [], "'steps' must be a non-empty list", id="empty-steps"),
+        ],
+    )
+    def test_invalid_top_level_field_returns_error(self, field: str, value: object, message: str) -> None:
+        errors = _errors({**_minimal_workout(), field: value})
+        assert any(message in error for error in errors), errors
 
     @pytest.mark.parametrize(
         "sport",
@@ -82,105 +78,24 @@ class TestValidateWorkoutInput:
 
         assert SPORT_TYPES[sport] == getattr(SportType, sport.upper())
 
-    def test_missing_steps_returns_error(self) -> None:
-        data = _minimal_workout()
-        del data["steps"]
-        errors = _errors(data)
-        assert len(errors) >= 1
-
-    def test_empty_steps_returns_error(self) -> None:
-        data = {**_minimal_workout(), "steps": []}
-        errors = _errors(data)
-        assert len(errors) >= 1
-
-    def test_invalid_step_type_returns_error(self) -> None:
-        data = {
-            **_minimal_workout(),
-            "steps": [
-                {"type": "sprint", "duration": {"type": "time", "value": 60}}
-            ],
-        }
-        errors = _errors(data)
-        assert len(errors) >= 1
-
     @pytest.mark.parametrize(
         "step_type",
-        ["warmup", "cooldown", "interval", "recovery", "rest", "repeat"],
+        ["warmup", "cooldown", "interval", "recovery", "rest"],
     )
     def test_valid_step_types(self, step_type: str) -> None:
-        if step_type == "repeat":
-            step = {
-                "type": "repeat",
-                "count": 3,
-                "steps": [
-                    {"type": "interval", "duration": {"type": "time", "value": 60}},
-                ],
-            }
-        else:
-            step = {"type": step_type, "duration": {"type": "time", "value": 60}}
+        step = {"type": step_type, "duration": {"type": "time", "value": 60}}
         data = {**_minimal_workout(), "steps": [step]}
         errors = _errors(data)
         assert errors == [], f"Expected no errors for step_type={step_type!r}, got: {errors}"
 
-    def test_step_missing_duration_returns_error(self) -> None:
-        data = {**_minimal_workout(), "steps": [{"type": "interval"}]}
-        errors = _errors(data)
-        assert len(errors) >= 1
-
-    def test_repeat_step_missing_count_returns_error(self) -> None:
+    @pytest.mark.parametrize("count", [3, 99])
+    def test_repeat_step_count_valid(self, count: int) -> None:
         data = {
             **_minimal_workout(),
             "steps": [
                 {
                     "type": "repeat",
-                    "steps": [
-                        {"type": "interval", "duration": {"type": "time", "value": 60}}
-                    ],
-                }
-            ],
-        }
-        errors = _errors(data)
-        assert len(errors) >= 1
-
-    def test_repeat_step_count_zero_returns_error(self) -> None:
-        data = {
-            **_minimal_workout(),
-            "steps": [
-                {
-                    "type": "repeat",
-                    "count": 0,
-                    "steps": [
-                        {"type": "interval", "duration": {"type": "time", "value": 60}}
-                    ],
-                }
-            ],
-        }
-        errors = _errors(data)
-        assert len(errors) >= 1
-
-    def test_repeat_step_count_100_returns_error(self) -> None:
-        data = {
-            **_minimal_workout(),
-            "steps": [
-                {
-                    "type": "repeat",
-                    "count": 100,
-                    "steps": [
-                        {"type": "interval", "duration": {"type": "time", "value": 60}}
-                    ],
-                }
-            ],
-        }
-        errors = _errors(data)
-        assert len(errors) >= 1
-
-    def test_repeat_step_count_99_valid(self) -> None:
-        data = {
-            **_minimal_workout(),
-            "steps": [
-                {
-                    "type": "repeat",
-                    "count": 99,
+                    "count": count,
                     "steps": [
                         {"type": "interval", "duration": {"type": "time", "value": 60}}
                     ],
@@ -190,160 +105,60 @@ class TestValidateWorkoutInput:
         errors = _errors(data)
         assert errors == []
 
-    def test_repeat_step_missing_nested_steps_returns_error(self) -> None:
-        data = {
-            **_minimal_workout(),
-            "steps": [{"type": "repeat", "count": 3}],
-        }
-        errors = _errors(data)
-        assert len(errors) >= 1
-
-    def test_duration_invalid_type_returns_error(self) -> None:
-        data = {
-            **_minimal_workout(),
-            "steps": [
-                {
-                    "type": "interval",
-                    "duration": {"type": "laps", "value": 2},
-                }
-            ],
-        }
-        errors = _errors(data)
-        assert len(errors) >= 1
-
-    def test_duration_missing_value_returns_error(self) -> None:
-        data = {
-            **_minimal_workout(),
-            "steps": [
-                {
-                    "type": "interval",
-                    "duration": {"type": "time"},
-                }
-            ],
-        }
-        errors = _errors(data)
-        assert len(errors) >= 1
-
-    def test_target_invalid_type_returns_error(self) -> None:
-        data = {
-            **_minimal_workout(),
-            "steps": [
+    @pytest.mark.parametrize(
+        ("step", "message"),
+        [
+            pytest.param(
+                {"type": "sprint", "duration": {"type": "time", "value": 60}},
+                "invalid step type 'sprint'",
+                id="invalid-step-type",
+            ),
+            pytest.param({"type": "interval"}, "missing required field 'duration'", id="missing-duration"),
+            pytest.param(
+                {"type": "repeat", "steps": [{"type": "interval", "duration": {"type": "time", "value": 60}}]},
+                "missing required field 'count'",
+                id="repeat-missing-count",
+            ),
+            pytest.param(
+                {"type": "repeat", "count": 0, "steps": [{"type": "interval", "duration": {"type": "time", "value": 60}}]},
+                "between 1 and 99, got 0",
+                id="repeat-count-0",
+            ),
+            pytest.param(
+                {"type": "repeat", "count": 100, "steps": [{"type": "interval", "duration": {"type": "time", "value": 60}}]},
+                "between 1 and 99, got 100",
+                id="repeat-count-100",
+            ),
+            pytest.param({"type": "repeat", "count": 3}, "missing required field 'steps'", id="repeat-missing-steps"),
+            pytest.param(
+                {"type": "interval", "duration": {"type": "laps", "value": 2}},
+                "duration type 'laps' invalid",
+                id="invalid-duration-type",
+            ),
+            pytest.param(
+                {"type": "interval", "duration": {"type": "time"}},
+                "duration missing required field 'value'",
+                id="duration-missing-value",
+            ),
+            pytest.param(
                 {
                     "type": "interval",
                     "duration": {"type": "time", "value": 300},
                     "target": {"type": "invalid.target.type"},
-                }
-            ],
-        }
-        errors = _errors(data)
-        assert len(errors) >= 1
+                },
+                "invalid target type 'invalid.target.type'",
+                id="invalid-target-type",
+            ),
+        ],
+    )
+    def test_invalid_step_returns_error(self, step: dict, message: str) -> None:
+        errors = _errors({**_minimal_workout(), "steps": [step]})
+        assert any(message in error for error in errors), errors
 
-    def test_zone_target_missing_zone_returns_error(self) -> None:
-        data = {
-            **_minimal_workout(),
-            "steps": [
-                {
-                    "type": "interval",
-                    "duration": {"type": "time", "value": 300},
-                    "target": {"type": "heart.rate.zone"},
-                }
-            ],
-        }
-        errors = _errors(data)
-        assert any("missing required field 'zone'" in error for error in errors)
-
-    def test_zone_target_non_int_zone_returns_error(self) -> None:
-        data = {
-            **_minimal_workout(),
-            "steps": [
-                {
-                    "type": "interval",
-                    "duration": {"type": "time", "value": 300},
-                    "target": {"type": "power.zone", "zone": "3"},
-                }
-            ],
-        }
-        errors = _errors(data)
-        assert any("'zone' must be an integer" in error for error in errors)
-
-    def test_speed_zone_target_missing_min_returns_error(self) -> None:
-        data = {
-            **_minimal_workout(),
-            "steps": [
-                {
-                    "type": "interval",
-                    "duration": {"type": "time", "value": 300},
-                    "target": {"type": "speed.zone", "max": 4.0},
-                }
-            ],
-        }
-        errors = _errors(data)
-        assert any("missing required field 'min'" in error for error in errors)
-
-    def test_speed_zone_target_missing_max_returns_error(self) -> None:
-        data = {
-            **_minimal_workout(),
-            "steps": [
-                {
-                    "type": "interval",
-                    "duration": {"type": "time", "value": 300},
-                    "target": {"type": "speed.zone", "min": 3.5},
-                }
-            ],
-        }
-        errors = _errors(data)
-        assert any("missing required field 'max'" in error for error in errors)
-
-    def test_speed_zone_target_non_numeric_bound_returns_error(self) -> None:
-        data = {
-            **_minimal_workout(),
-            "steps": [
-                {
-                    "type": "interval",
-                    "duration": {"type": "time", "value": 300},
-                    "target": {"type": "speed.zone", "min": "3.5", "max": 4.0},
-                }
-            ],
-        }
-        errors = _errors(data)
-        assert any("'min' must be a number" in error for error in errors)
-
-    def test_cadence_zone_target_with_range_is_valid(self) -> None:
-        data = {
-            **_minimal_workout(),
-            "steps": [
-                {
-                    "type": "interval",
-                    "duration": {"type": "time", "value": 300},
-                    "target": {"type": "cadence.zone", "min": 170, "max": 180},
-                }
-            ],
-        }
-        errors = _errors(data)
-        assert errors == []
-
-    def test_target_defaults_to_no_target_when_absent(self) -> None:
-        data = {
-            **_minimal_workout(),
-            "steps": [
-                {
-                    "type": "interval",
-                    "duration": {"type": "time", "value": 300},
-                }
-            ],
-        }
-        errors = _errors(data)
-        assert errors == []
-
-    def test_partial_mode_allows_missing_name(self) -> None:
+    @pytest.mark.parametrize("field", ["name", "sport"])
+    def test_partial_mode_allows_missing_field(self, field: str) -> None:
         data = _minimal_workout()
-        del data["name"]
-        errors = _errors(data, partial=True)
-        assert errors == []
-
-    def test_partial_mode_allows_missing_sport(self) -> None:
-        data = _minimal_workout()
-        del data["sport"]
+        del data[field]
         errors = _errors(data, partial=True)
         assert errors == []
 
@@ -359,7 +174,7 @@ class TestValidateWorkoutInput:
         errors = _errors(data)
         assert len(errors) >= 2
 
-    @pytest.mark.parametrize("value", [True, False, 0, -1, float("inf"), float("nan")])
+    @pytest.mark.parametrize("value", [True, False, 0, -1, float("inf"), float("nan"), 10**309])
     def test_duration_requires_positive_finite_non_boolean_number(self, value: object) -> None:
         data = _minimal_workout()
         data["steps"][0]["duration"]["value"] = value
@@ -414,8 +229,6 @@ class TestValidateWorkoutInput:
 
 
 def test_live_verified_end_condition_ids() -> None:
-    assert END_CONDITIONS["time"] == 2
-    assert END_CONDITIONS["distance"] == 3
     assert END_CONDITIONS["iterations"] == 7
 
 
@@ -464,9 +277,10 @@ def test_unknown_nested_keys_are_rejected(step: dict, path: str) -> None:
         # Garmin's "stay below" ranges start at 0.
         {"type": "power.zone", "min": 0, "max": 150},
         {"type": "heart.rate.zone", "min": 0, "max": 130},
+        {"type": "cadence.zone", "min": 170, "max": 180},
     ],
 )
-def test_custom_hr_and_power_ranges_are_valid(target: dict) -> None:
+def test_target_ranges_are_valid(target: dict) -> None:
     data = _minimal_workout()
     data["steps"][0]["target"] = target
     assert validate_workout_input(data) == []
@@ -486,9 +300,14 @@ def test_custom_hr_and_power_ranges_are_valid(target: dict) -> None:
         ({"type": "power.zone", "min": "240", "max": 260}, "'min' must be a number"),
         ({"type": "heart.rate.zone", "zone": 3, "min": 140, "max": 155}, "either 'zone' or 'min'/'max'"),
         ({"type": "power.zone"}, "missing required field 'zone'"),
+        ({"type": "heart.rate.zone"}, "missing required field 'zone'"),
+        ({"type": "power.zone", "zone": "3"}, "'zone' must be an integer"),
+        ({"type": "speed.zone", "max": 4.0}, "missing required field 'min'"),
+        ({"type": "speed.zone", "min": 3.5}, "missing required field 'max'"),
+        ({"type": "speed.zone", "min": "3.5", "max": 4.0}, "'min' must be a number"),
     ],
 )
-def test_custom_hr_and_power_range_errors(target: dict, message: str) -> None:
+def test_target_errors_name_the_problem(target: dict, message: str) -> None:
     data = _minimal_workout()
     data["steps"][0]["target"] = target
     errors = validate_workout_input(data)
@@ -503,9 +322,6 @@ def test_oversized_integers_are_validation_errors(target: dict) -> None:
     data = _minimal_workout()
     data["steps"][0]["target"] = target
     assert validate_workout_input(data)
-    data = _minimal_workout()
-    data["steps"][0]["duration"]["value"] = 10**309
-    assert any("positive finite number" in error for error in validate_workout_input(data))
 
 
 def test_description_is_capped() -> None:

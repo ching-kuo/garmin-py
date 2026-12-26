@@ -23,38 +23,36 @@ from garmin_cli.output import (
 
 class TestMakeEnvelope:
 
-    def test_command_is_set(self) -> None:
-        env = make_envelope("sleep", [{"date": "2026-03-11"}])
-        assert env["command"] == "sleep"
-
-    def test_data_is_passed_through(self) -> None:
-        data = [{"date": "2026-03-11", "score": 82}]
-        env = make_envelope("sleep", data)
-        assert env["data"] == data
-
-    def test_count_equals_len_data(self) -> None:
-        data = [{"a": 1}, {"a": 2}, {"a": 3}]
-        env = make_envelope("test", data)
-        assert env["count"] == 3
-
-    def test_count_zero_for_empty_data(self) -> None:
-        env = make_envelope("test", [])
-        assert env["count"] == 0
+    @pytest.mark.parametrize(
+        ("command", "data", "count"),
+        [
+            ("sleep", [], 0),
+            ("sleep", [{"date": "2026-03-11"}], 1),
+            ("sleep", [{"date": "2026-03-11", "score": 82}], 1),
+            ("sleep", [{"a": 1}, {"a": 2}, {"a": 3}], 3),
+            ("test", [], 0),
+            ("test", [{"a": 1}, {"a": 2}, {"a": 3}], 3),
+        ],
+        ids=["empty", "date-only-row", "one-row", "three-rows", "test-empty", "test-three-rows"],
+    )
+    def test_envelope_without_date_range(
+        self, command: str, data: list[dict[str, Any]], count: int
+    ) -> None:
+        env = make_envelope(command, data)
+        assert env == {
+            "ok": True,
+            "command": command,
+            "count": count,
+            "data": data,
+            "date_range": None,
+        }
+        assert env["date_range"] is None
 
     def test_date_range_included_when_provided(self) -> None:
         dr = (date(2026, 3, 1), date(2026, 3, 11))
         env = make_envelope("sleep", [], date_range=dr)
         assert "date_range" in env
         assert env["date_range"] is not None
-
-    def test_date_range_none_by_default(self) -> None:
-        env = make_envelope("sleep", [])
-        assert env.get("date_range") is None or "date_range" not in env
-
-    def test_envelope_contains_required_keys(self) -> None:
-        env = make_envelope("sleep", [])
-        for key in ("ok", "command", "data", "count"):
-            assert key in env
 
     def test_immutability_data_not_mutated(self) -> None:
         original = [{"a": 1}]
@@ -65,51 +63,49 @@ class TestMakeEnvelope:
 
 class TestMakeErrorEnvelope:
 
-    def test_ok_is_false(self) -> None:
-        env = make_error_envelope("sleep", "Something failed", "SOME_ERROR")
-        assert env["ok"] is False
-
-    def test_command_is_set(self) -> None:
-        env = make_error_envelope("sleep", "err", "ERR")
-        assert env["command"] == "sleep"
-
-    def test_error_message_is_set(self) -> None:
-        env = make_error_envelope("sleep", "Not found", "NOT_FOUND")
-        assert env["error"] == "Not found"
-
-    def test_error_code_is_set(self) -> None:
-        env = make_error_envelope("sleep", "err", "NOT_FOUND")
-        assert env["error_code"] == "NOT_FOUND"
-
-    def test_no_data_key(self) -> None:
-        env = make_error_envelope("sleep", "err", "ERR")
-        assert env.get("data") is None or "data" not in env
-
-    def test_no_count_key(self) -> None:
-        env = make_error_envelope("sleep", "err", "ERR")
-        assert env.get("count") is None or "count" not in env
-
-    def test_contains_required_keys(self) -> None:
-        env = make_error_envelope("sleep", "error message", "ERR_CODE")
-        for key in ("ok", "command", "error", "error_code"):
-            assert key in env
+    @pytest.mark.parametrize(
+        ("message", "code"),
+        [
+            ("Not found", "NOT_FOUND"),
+            ("Something failed", "SOME_ERROR"),
+            ("err", "ERR"),
+            ("err", "NOT_FOUND"),
+            ("error message", "ERR_CODE"),
+        ],
+    )
+    def test_error_envelope(self, message: str, code: str) -> None:
+        env = make_error_envelope("sleep", message, code)
+        assert env == {
+            "ok": False,
+            "command": "sleep",
+            "error": message,
+            "error_code": code,
+        }
+        assert env["ok"] is False  # 0 == False would pass the comparison above
+        assert "data" not in env
+        assert "count" not in env
 
 
 class TestEchoJson:
 
-    def test_outputs_valid_json(self, capsys: Any) -> None:
-        env = make_envelope("test", [{"key": "value"}])
+    @pytest.mark.parametrize(
+        ("row", "printed"),
+        [
+            ({"key": "value"}, {"key": "value"}),
+            ({"date": date(2026, 3, 11)}, {"date": "2026-03-11"}),
+            ({"field": None}, {"field": None}),
+        ],
+        ids=["string", "date", "none"],
+    )
+    def test_success_envelope_output_valid_json(
+        self, capsys: Any, row: dict[str, Any], printed: dict[str, Any]
+    ) -> None:
+        env = make_envelope("test", [row])
         echo_json(env)
         out = capsys.readouterr().out
         parsed = json.loads(out)
         assert parsed["ok"] is True
-
-    def test_date_objects_serialized_as_strings(self, capsys: Any) -> None:
-        env = make_envelope("test", [{"date": date(2026, 3, 11)}])
-        echo_json(env)
-        out = capsys.readouterr().out
-        parsed = json.loads(out)
-        assert parsed["data"][0]["date"] == "2026-03-11"
+        assert parsed["data"] == [printed]
 
     def test_error_envelope_output_valid_json(self, capsys: Any) -> None:
         env = make_error_envelope("test", "failed", "ERR")
@@ -118,29 +114,18 @@ class TestEchoJson:
         parsed = json.loads(out)
         assert parsed["ok"] is False
 
-    def test_none_values_serialized(self, capsys: Any) -> None:
-        env = make_envelope("test", [{"field": None}])
-        echo_json(env)
-        out = capsys.readouterr().out
-        parsed = json.loads(out)
-        assert parsed["data"][0]["field"] is None
-
 
 class TestEchoTable:
 
-    def test_outputs_header_columns(self, capsys: Any) -> None:
-        data = [{"name": "Run", "distance_km": 10.0}]
+    @pytest.mark.parametrize("name", ["Run", "Morning Run"])
+    def test_outputs_header_and_data_values(self, capsys: Any, name: str) -> None:
+        data = [{"name": name, "distance_km": 10.5}]
         columns = ("name", "distance_km")
         echo_table(data, columns)
         out = capsys.readouterr().out
-        assert "name" in out.lower() or "distance_km" in out.lower()
-
-    def test_outputs_data_values(self, capsys: Any) -> None:
-        data = [{"name": "Morning Run", "distance_km": 10.5}]
-        columns = ("name", "distance_km")
-        echo_table(data, columns)
-        out = capsys.readouterr().out
-        assert "Morning Run" in out
+        assert "name" in out
+        assert "distance_km" in out
+        assert name in out
 
     def test_empty_data_outputs_no_data_placeholder(self, capsys: Any) -> None:
         echo_table([], ("name", "distance_km"))
@@ -160,8 +145,13 @@ class TestEchoTable:
 
 class TestEchoCsv:
 
-    def test_outputs_header_row(self, capsys: Any) -> None:
-        data = [{"name": "Run", "distance_km": 10.0}]
+    @pytest.mark.parametrize(
+        "name",
+        ["Run", "Run, Fast", 'Run "Fast"', "Laufen \u00dc"],
+        ids=["plain", "comma", "quotes", "unicode"],
+    )
+    def test_outputs_header_and_data_row(self, capsys: Any, name: str) -> None:
+        data = [{"name": name, "distance_km": 10.0}]
         columns = ("name", "distance_km")
         echo_csv(data, columns)
         out = capsys.readouterr().out
@@ -169,26 +159,8 @@ class TestEchoCsv:
         header = next(reader)
         assert "name" in header
         assert "distance_km" in header
-
-    def test_outputs_data_row(self, capsys: Any) -> None:
-        data = [{"name": "Run", "distance_km": 10.0}]
-        columns = ("name", "distance_km")
-        echo_csv(data, columns)
-        out = capsys.readouterr().out
-        reader = csv.reader(io.StringIO(out))
-        next(reader)  # skip header
         row = next(reader)
-        assert "Run" in row
-
-    def test_commas_in_values_are_escaped(self, capsys: Any) -> None:
-        data = [{"name": "Run, Fast", "distance_km": 10.0}]
-        columns = ("name", "distance_km")
-        echo_csv(data, columns)
-        out = capsys.readouterr().out
-        reader = csv.reader(io.StringIO(out))
-        next(reader)
-        row = next(reader)
-        assert "Run, Fast" in row  # csv.reader handles quoting
+        assert name in row  # csv.reader handles quoting
 
     def test_quotes_in_values_are_escaped(self, capsys: Any) -> None:
         data = [{"name": 'Run "Fast"', "distance_km": 5.0}]
@@ -298,32 +270,24 @@ class TestRenderCapabilityFootnote:
     def test_zero_counts_returns_none(self) -> None:
         assert render_capability_footnote(0, 0) is None
 
-    def test_only_not_applicable(self) -> None:
-        text = render_capability_footnote(12, 0)
+    @pytest.mark.parametrize(
+        ("not_applicable", "absent", "included", "excluded"),
+        [
+            (12, 0, ["12 metrics not applicable"], ["unexpectedly absent"]),
+            (2, 0, ["2 metrics not applicable"], ["unexpectedly absent"]),
+            (1, 0, ["1 metric not applicable"], ["unexpectedly absent"]),
+            (0, 3, ["3 metrics unexpectedly absent"], ["not applicable"]),
+            (0, 1, ["1 metric unexpectedly absent"], ["not applicable"]),
+            (12, 1, ["12 metrics not applicable", "1 metric unexpectedly absent"], []),
+        ],
+    )
+    def test_names_each_non_zero_count(
+        self, not_applicable: int, absent: int, included: list[str], excluded: list[str]
+    ) -> None:
+        text = render_capability_footnote(not_applicable, absent)
         assert text is not None
-        assert "12 metrics not applicable" in text
-        assert "unexpectedly absent" not in text
-
-    def test_only_absent(self) -> None:
-        text = render_capability_footnote(0, 3)
-        assert text is not None
-        assert "3 metrics unexpectedly absent" in text
-        assert "not applicable" not in text
-
-    def test_both_counts(self) -> None:
-        text = render_capability_footnote(12, 1)
-        assert text is not None
-        assert "12 metrics not applicable" in text
-        assert "1 metric unexpectedly absent" in text
-
-    def test_singular_not_applicable(self) -> None:
-        text = render_capability_footnote(1, 0)
-        assert "1 metric not applicable" in text
-
-    def test_singular_absent(self) -> None:
-        text = render_capability_footnote(0, 1)
-        assert "1 metric unexpectedly absent" in text
-
-    def test_starts_with_note_prefix(self) -> None:
-        text = render_capability_footnote(2, 0)
         assert text.startswith("Note:")
+        for phrase in included:
+            assert phrase in text
+        for phrase in excluded:
+            assert phrase not in text

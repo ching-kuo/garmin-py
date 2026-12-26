@@ -58,67 +58,20 @@ class TestResolveDate:
 
 class TestResolveDays:
 
-    def test_days_1_returns_today_only(self) -> None:
-        start, end = _resolve(days=1)
-        assert start == TODAY
+    @pytest.mark.parametrize(("days", "days_back"), [(1, 0), (7, 6), (14, 13), (30, 29), (90, 89)])
+    def test_days_returns_past_days_inclusive(self, days: int, days_back: int) -> None:
+        start, end = _resolve(days=days)
+        assert start == TODAY - timedelta(days=days_back)
         assert end == TODAY
-
-    def test_days_7_returns_past_7_days_inclusive(self) -> None:
-        start, end = _resolve(days=7)
-        assert start == TODAY - timedelta(days=6)
-        assert end == TODAY
-
-    def test_days_30_returns_past_30_days(self) -> None:
-        start, end = _resolve(days=30)
-        assert start == TODAY - timedelta(days=29)
-        assert end == TODAY
-
-    def test_days_90_boundary(self) -> None:
-        start, end = _resolve(days=90)
-        assert start == TODAY - timedelta(days=89)
-        assert end == TODAY
-
-    def test_days_range_length_is_correct(self) -> None:
-        start, end = _resolve(days=14)
-        assert (end - start).days == 13  # 14 days inclusive
-
-    def test_days_0_raises_usage_error(self) -> None:
-        with pytest.raises((click.UsageError, click.exceptions.BadParameter, ValueError)):
-            _resolve(days=0)
-
-    def test_days_negative_raises_usage_error(self) -> None:
-        with pytest.raises((click.UsageError, click.exceptions.BadParameter, ValueError)):
-            _resolve(days=-1)
 
 
 class TestResolveAhead:
 
-    def test_ahead_1_returns_today_only(self) -> None:
-        start, end = _resolve(ahead=1)
+    @pytest.mark.parametrize(("ahead", "days_forward"), [(1, 0), (7, 6), (14, 13), (30, 29)])
+    def test_ahead_returns_next_days_inclusive(self, ahead: int, days_forward: int) -> None:
+        start, end = _resolve(ahead=ahead)
         assert start == TODAY
-        assert end == TODAY
-
-    def test_ahead_7_returns_next_7_days_inclusive(self) -> None:
-        start, end = _resolve(ahead=7)
-        assert start == TODAY
-        assert end == TODAY + timedelta(days=6)
-
-    def test_ahead_30_returns_next_30_days(self) -> None:
-        start, end = _resolve(ahead=30)
-        assert start == TODAY
-        assert end == TODAY + timedelta(days=29)
-
-    def test_ahead_range_length_correct(self) -> None:
-        start, end = _resolve(ahead=14)
-        assert (end - start).days == 13
-
-    def test_ahead_0_raises_usage_error(self) -> None:
-        with pytest.raises((click.UsageError, click.exceptions.BadParameter, ValueError)):
-            _resolve(ahead=0)
-
-    def test_ahead_negative_raises_usage_error(self) -> None:
-        with pytest.raises((click.UsageError, click.exceptions.BadParameter, ValueError)):
-            _resolve(ahead=-5)
+        assert end == TODAY + timedelta(days=days_forward)
 
 
 class TestResolveFromTo:
@@ -164,49 +117,24 @@ class TestResolveFromTo:
 
 class TestResolveDateConflicts:
 
-    def test_date_and_from_raises_usage_error(self) -> None:
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"date": date(2026, 3, 11), "from_date": date(2026, 3, 1)},
+            {"date": date(2026, 3, 11), "to_date": date(2026, 3, 11)},
+            {"date": date(2026, 3, 11), "days": 7},
+            {"date": date(2026, 3, 11), "ahead": 7},
+            {"days": 7, "ahead": 7},
+            {"days": 7, "from_date": date(2026, 3, 1)},
+            {"days": 7, "to_date": date(2026, 3, 10)},
+            {"ahead": 7, "from_date": date(2026, 3, 1)},
+            {"ahead": 7, "to_date": date(2026, 3, 10)},
+        ],
+        ids="-".join,
+    )
+    def test_conflicting_options_raise_usage_error(self, kwargs: dict[str, Any]) -> None:
         with pytest.raises(click.UsageError):
-            _resolve(date=date(2026, 3, 11), from_date=date(2026, 3, 1))
-
-    def test_date_and_to_raises_usage_error(self) -> None:
-        with pytest.raises(click.UsageError):
-            _resolve(date=date(2026, 3, 11), to_date=date(2026, 3, 11))
-
-    def test_date_and_days_raises_usage_error(self) -> None:
-        with pytest.raises(click.UsageError):
-            _resolve(date=date(2026, 3, 11), days=7)
-
-    def test_date_and_ahead_raises_usage_error(self) -> None:
-        with pytest.raises(click.UsageError):
-            _resolve(date=date(2026, 3, 11), ahead=7)
-
-    def test_days_and_ahead_raises_usage_error(self) -> None:
-        with pytest.raises(click.UsageError):
-            _resolve(days=7, ahead=7)
-
-    def test_days_and_from_raises_usage_error(self) -> None:
-        with pytest.raises(click.UsageError):
-            _resolve(days=7, from_date=date(2026, 3, 1))
-
-    def test_days_and_to_raises_usage_error(self) -> None:
-        with pytest.raises(click.UsageError):
-            _resolve(days=7, to_date=date(2026, 3, 10))
-
-    def test_ahead_and_from_raises_usage_error(self) -> None:
-        with pytest.raises(click.UsageError):
-            _resolve(ahead=7, from_date=date(2026, 3, 1))
-
-    def test_ahead_and_to_raises_usage_error(self) -> None:
-        with pytest.raises(click.UsageError):
-            _resolve(ahead=7, to_date=date(2026, 3, 10))
-
-    def test_days_exceeding_90_raises_usage_error(self) -> None:
-        with pytest.raises(click.UsageError, match="90 days"):
-            _resolve(days=91)
-
-    def test_ahead_exceeding_90_raises_usage_error(self) -> None:
-        with pytest.raises(click.UsageError, match="90 days"):
-            _resolve(ahead=91)
+            _resolve(**kwargs)
 
 
 class TestToday:
@@ -218,9 +146,22 @@ class TestToday:
         mocker.patch("garmin_cli.backend.profile_today", return_value=None)
         assert today() == date.today()
 
-    @pytest.mark.parametrize("kwargs", [{"days": 0}, {"days": 91}, {"ahead": 0}, {"ahead": 91}])
-    def test_bound_errors_never_look_up_today(self, mocker: Any, kwargs: dict[str, int]) -> None:
+    @pytest.mark.parametrize(
+        ("kwargs", "message"),
+        [
+            ({"days": 0}, "positive integer"),
+            ({"days": -1}, "positive integer"),
+            ({"days": 91}, "90 days"),
+            ({"ahead": 0}, "positive integer"),
+            ({"ahead": -5}, "positive integer"),
+            ({"ahead": 91}, "90 days"),
+        ],
+        ids=["days-0", "days-negative", "days-91", "ahead-0", "ahead-negative", "ahead-91"],
+    )
+    def test_out_of_bounds_raises_without_looking_up_today(
+        self, mocker: Any, kwargs: dict[str, int], message: str
+    ) -> None:
         lookup = mocker.patch("garmin_cli.date_utils.today")
-        with pytest.raises(click.UsageError):
+        with pytest.raises(click.UsageError, match=message):
             _resolve(**kwargs)
         lookup.assert_not_called()

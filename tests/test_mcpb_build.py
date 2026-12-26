@@ -108,9 +108,6 @@ class TestBuildMcpb:
         assert environ["GARMIN_MCP_READ_ONLY"] == expected
         assert ("not filled in" in capsys.readouterr().err) is (value == launcher._READ_ONLY_PLACEHOLDER)
 
-    def test_min_python_parses_lower_bound(self) -> None:
-        assert build_mcpb.min_python(">=3.12") == "3.12"
-
     @pytest.mark.parametrize("spec", [">=3.12,<4", "~=3.12", ">=3", ">= 3.12"])
     def test_min_python_rejects_specifiers_main_py_cannot_parse(self, spec: str) -> None:
         with pytest.raises(SystemExit, match="requires-python"):

@@ -1,7 +1,6 @@
 """MCP `workout_send_to_device` tests (Garmin write: mocked, never live)."""
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 import pytest
@@ -119,8 +118,3 @@ def test_annotated_as_a_non_idempotent_write() -> None:
     ann = _tool_annotations(create_mcp_server(_config()), "workout_send_to_device")
     assert ann.destructive_hint is True
     assert ann.idempotent_hint is False
-
-
-def test_removed_in_read_only_mode() -> None:
-    tools = {tool.name for tool in asyncio.run(create_mcp_server(_config(), read_only=True).list_tools())}
-    assert "workout_send_to_device" not in tools

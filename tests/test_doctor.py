@@ -57,22 +57,12 @@ def test_fast_checks_skip_network(tmp_path: Path, mocker: Any) -> None:
     assert "Skipped" in session.detail
 
 
-def test_missing_token_store_has_auth_missing_hint(tmp_path: Path) -> None:
+@pytest.mark.parametrize("legacy_files", [(), ("oauth1_token.json",)], ids=["empty-home", "legacy-garth-files"])
+def test_missing_token_store_has_auth_missing_hint(tmp_path: Path, legacy_files: tuple[str, ...]) -> None:
     home = tmp_path / "garmin"
     _secure_home(home, token=False)
-
-    results = run_checks(CliConfig(garth_home=str(home)), fast=True)
-    token = next(result for result in results if result.name == "token_store")
-
-    assert token.ok is False
-    assert token.error_code == "AUTH_MISSING"
-    assert "garmin-cli login" in (token.recovery_hint or "")
-
-
-def test_legacy_garth_files_are_just_a_missing_token_store(tmp_path: Path) -> None:
-    home = tmp_path / "garmin"
-    _secure_home(home, token=False)
-    (home / "oauth1_token.json").write_text("{}")
+    for name in legacy_files:
+        (home / name).write_text("{}")
 
     results = run_checks(CliConfig(garth_home=str(home)), fast=True)
     token = next(result for result in results if result.name == "token_store")
@@ -80,6 +70,7 @@ def test_legacy_garth_files_are_just_a_missing_token_store(tmp_path: Path) -> No
     assert token.ok is False
     assert token.error_code == "AUTH_MISSING"
     assert "No token store was found" in token.detail
+    assert "garmin-cli login" in (token.recovery_hint or "")
 
 
 _UNUSED_LEGACY_NOTE = (
@@ -167,41 +158,44 @@ def test_unreadable_legacy_garth_is_noted_without_failing(
     assert result == CheckResult("legacy_garth", True, "Could not inspect ~/.garth.")
 
 
-def test_token_file_with_loose_mode_is_reported(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("target", "mode", "hint"),
+    [
+        ("garmin_tokens.json", 0o644, "Restrict garmin_tokens.json to owner read/write (mode 600)."),
+        (".", 0o755, "Restrict the Garmin home folder to owner-only access (mode 700)."),
+    ],
+    ids=["token-file", "home-directory"],
+)
+def test_loose_mode_is_reported(tmp_path: Path, target: str, mode: int, hint: str) -> None:
     home = tmp_path / "garmin"
     _secure_home(home)
-    (home / "garmin_tokens.json").chmod(0o644)
+    (home / target).chmod(mode)
 
     token = check_token_store(CliConfig(garth_home=str(home)))
 
     assert token.ok is False
     assert token.error_code == "AUTH_FAILED"
-    assert "0644" in token.detail
-    assert token.recovery_hint == "Restrict garmin_tokens.json to owner read/write (mode 600)."
+    assert f"{mode:04o}" in token.detail
+    assert token.recovery_hint == hint
 
 
-def test_symlinked_token_file_is_reported(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("target_name", "target_exists"),
+    [("real.json", True), ("missing.json", False)],
+    ids=["valid-target", "dangling"],
+)
+def test_symlinked_token_file_is_reported(tmp_path: Path, target_name: str, target_exists: bool) -> None:
     home = tmp_path / "garmin"
     _secure_home(home, token=False)
-    real = tmp_path / "real.json"
-    real.write_text("{}")
-    real.chmod(0o600)
-    (home / "garmin_tokens.json").symlink_to(real)
+    target = tmp_path / target_name
+    if target_exists:
+        target.write_text("{}")
+        target.chmod(0o600)
+    (home / "garmin_tokens.json").symlink_to(target)
 
     token = check_token_store(CliConfig(garth_home=str(home)))
 
     assert token.ok is False
-    assert token.error_code == "AUTH_FAILED"
-    assert "symlink" in token.detail
-
-
-def test_dangling_token_symlink_is_reported_as_symlink(tmp_path: Path) -> None:
-    home = tmp_path / "garmin"
-    _secure_home(home, token=False)
-    (home / "garmin_tokens.json").symlink_to(tmp_path / "missing.json")
-
-    token = check_token_store(CliConfig(garth_home=str(home)))
-
     assert token.error_code == "AUTH_FAILED"
     assert "symlink" in token.detail
 
@@ -356,15 +350,8 @@ def test_python_version_minimum_is_3_12(minor: int, ok: bool, mocker: Any) -> No
     assert result.ok is ok
     if not ok:
         assert "Python 3.12 or newer is required" in result.detail
-
-
-def test_python_version_hint_says_install_newer_python(mocker: Any) -> None:
-    mocker.patch.object(sys, "version_info", _VersionInfo(3, 11, 0, "final", 0))
-
-    result = check_python_version(CliConfig())
-
-    assert "Install Python 3.12" in (result.recovery_hint or "")
-    assert "Correct the request" not in (result.recovery_hint or "")
+        assert "Install Python 3.12" in (result.recovery_hint or "")
+        assert "Correct the request" not in (result.recovery_hint or "")
 
 
 def test_env_credentials_are_a_valid_auth_setup(tmp_path: Path) -> None:
@@ -393,19 +380,6 @@ def test_missing_session_is_ok_with_env_credentials(mocker: Any) -> None:
 
     assert result.ok is True
     assert "GARMIN_EMAIL" in result.detail
-
-
-def test_loose_directory_mode_hint_is_prose(tmp_path: Path) -> None:
-    home = tmp_path / "garmin"
-    _secure_home(home)
-    home.chmod(0o755)
-
-    token = check_token_store(CliConfig(garth_home=str(home)))
-
-    assert token.ok is False
-    assert token.recovery_hint == (
-        "Restrict the Garmin home folder to owner-only access (mode 700)."
-    )
 
 
 def test_versions_are_reported(mocker: Any) -> None:

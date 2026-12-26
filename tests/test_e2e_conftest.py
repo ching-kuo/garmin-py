@@ -152,28 +152,18 @@ def test_fetch_first_resource_id_returns_none_for_empty_success(mocker):
     assert resource_id is None
 
 
-def test_fetch_first_resource_id_fails_for_error_envelope(mocker):
+@pytest.mark.parametrize(
+    ("output", "match"),
+    [
+        ('{"ok": false, "error_code": "RATE_LIMITED"}', "activity list bootstrap failed"),
+        ("not json", "activity list bootstrap returned non-JSON output"),
+    ],
+    ids=["error-envelope", "non-json"],
+)
+def test_fetch_first_resource_id_fails_for_bad_output(mocker: Any, output: str, match: str) -> None:
     cli_runner = mocker.Mock()
     rate_limiter = mocker.Mock()
-    cli_runner.invoke.return_value = SimpleNamespace(
-        output='{"ok": false, "error_code": "RATE_LIMITED"}',
-        exit_code=1,
-    )
+    cli_runner.invoke.return_value = SimpleNamespace(output=output, exit_code=1)
 
-    with pytest.raises(pytest.fail.Exception, match="activity list bootstrap failed"):
-        fetch_first_resource_id(cli_runner, rate_limiter, "activity")
-
-
-def test_fetch_first_resource_id_fails_for_non_json_output(mocker):
-    cli_runner = mocker.Mock()
-    rate_limiter = mocker.Mock()
-    cli_runner.invoke.return_value = SimpleNamespace(
-        output="not json",
-        exit_code=1,
-    )
-
-    with pytest.raises(
-        pytest.fail.Exception,
-        match="activity list bootstrap returned non-JSON output",
-    ):
+    with pytest.raises(pytest.fail.Exception, match=match):
         fetch_first_resource_id(cli_runner, rate_limiter, "activity")

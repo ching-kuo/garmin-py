@@ -54,11 +54,12 @@ def _serve_args(host: str | None, transport: str = "streamable-http") -> list[st
 
 class TestMcpServerCommand:
 
-    def test_mcp_server_defaults_to_stdio_transport(self, mocker: Any) -> None:
+    @pytest.mark.parametrize("args", [[], ["--transport", "stdio"]], ids=["default", "explicit"])
+    def test_mcp_server_runs_stdio_transport(self, mocker: Any, args: list[str]) -> None:
         fake_server, _ = _install_fake_mcp_module(mocker)
         runner = CliRunner(mix_stderr=False)
 
-        result = runner.invoke(cli, ["mcp-server"], catch_exceptions=False)
+        result = runner.invoke(cli, ["mcp-server", *args], catch_exceptions=False)
 
         assert result.exit_code == 0
         fake_server.run.assert_called_once_with(transport="stdio")
@@ -89,19 +90,6 @@ class TestMcpServerCommand:
         assert result.exit_code != 0
         assert "not a valid boolean" in _combined_output(result)
         fake_server.run.assert_not_called()
-
-    def test_mcp_server_accepts_explicit_stdio_transport(self, mocker: Any) -> None:
-        fake_server, _ = _install_fake_mcp_module(mocker)
-        runner = CliRunner(mix_stderr=False)
-
-        result = runner.invoke(
-            cli,
-            ["mcp-server", "--transport", "stdio"],
-            catch_exceptions=False,
-        )
-
-        assert result.exit_code == 0
-        fake_server.run.assert_called_once_with(transport="stdio")
 
     def test_mcp_server_passes_sse_run_options(
         self, mocker: Any, monkeypatch: Any
@@ -165,55 +153,24 @@ class TestMcpServerCommand:
             json_response=True,
         )
 
-    def test_stdio_rejects_http_only_options(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("transport", "option", "expected"),
+        [
+            ("stdio", ["--host", "0.0.0.0"], "http-only"),
+            ("sse", ["--streamable-http-path", "/mcp"], "streamable-http"),
+            ("streamable-http", ["--sse-path", "/events"], "sse"),
+        ],
+    )
+    def test_rejects_options_of_another_transport(
+        self, mocker: Any, transport: str, option: list[str], expected: str
+    ) -> None:
         fake_server, _ = _install_fake_mcp_module(mocker)
         runner = CliRunner(mix_stderr=False)
 
-        result = runner.invoke(
-            cli,
-            [
-                "mcp-server",
-                "--transport", "stdio",
-                "--host", "0.0.0.0",
-            ],
-        )
+        result = runner.invoke(cli, ["mcp-server", "--transport", transport, *option])
 
         assert result.exit_code == 1
-        assert "http-only" in _combined_output(result).lower()
-        fake_server.run.assert_not_called()
-
-    def test_sse_rejects_streamable_http_only_options(self, mocker: Any) -> None:
-        fake_server, _ = _install_fake_mcp_module(mocker)
-        runner = CliRunner(mix_stderr=False)
-
-        result = runner.invoke(
-            cli,
-            [
-                "mcp-server",
-                "--transport", "sse",
-                "--streamable-http-path", "/mcp",
-            ],
-        )
-
-        assert result.exit_code == 1
-        assert "streamable-http" in _combined_output(result).lower()
-        fake_server.run.assert_not_called()
-
-    def test_streamable_http_rejects_sse_only_options(self, mocker: Any) -> None:
-        fake_server, _ = _install_fake_mcp_module(mocker)
-        runner = CliRunner(mix_stderr=False)
-
-        result = runner.invoke(
-            cli,
-            [
-                "mcp-server",
-                "--transport", "streamable-http",
-                "--sse-path", "/events",
-            ],
-        )
-
-        assert result.exit_code == 1
-        assert "sse" in _combined_output(result).lower()
+        assert expected in _combined_output(result).lower()
         fake_server.run.assert_not_called()
 
     @pytest.mark.parametrize("transport", ["sse", "streamable-http"])
@@ -362,31 +319,30 @@ class TestMcpServerLoopbackDefault:
         assert captured["kwargs"].get("token_verifier") is None
         assert captured["kwargs"].get("auth") is None
 
-    @pytest.mark.parametrize("host", [None, "127.0.0.1", "localhost", "::1"])
+    @pytest.mark.parametrize("host", [None, "127.0.0.1", "localhost", "::1", "[::1]"])
     def test_loopback_enforces_bearer_token_when_set(
-        self, mocker: Any, host: str | None, monkeypatch: Any
+        self, mocker: Any, monkeypatch: Any, host: str | None
     ) -> None:
         require_mcp()
         from garmin_cli.mcp_auth import StaticBearerTokenVerifier
 
         monkeypatch.setenv(BEARER_ENV, _VALID_TOKEN)
-        fake_server, captured = _install_fake_mcp_module(mocker)
-        runner = CliRunner(mix_stderr=False)
-        args = ["mcp-server", "--transport", "streamable-http"]
-        if host is not None:
-            args += ["--host", host]
+        _, captured = _install_fake_mcp_module(mocker)
 
-        result = runner.invoke(cli, args, catch_exceptions=False)
+        result = CliRunner(mix_stderr=False).invoke(cli, _serve_args(host), catch_exceptions=False)
 
         assert result.exit_code == 0
         assert isinstance(captured["kwargs"]["token_verifier"], StaticBearerTokenVerifier)
-        assert captured["kwargs"]["auth"] is not None
 
     @pytest.mark.parametrize(
         ("host", "bound", "expected_url"),
-        [(None, "127.0.0.1", "http://127.0.0.1:8000"),
-         ("::1", "::1", "http://[::1]:8000"),
-         ("[::1]", "::1", "http://[::1]:8000")],
+        [
+            (None, "127.0.0.1", "http://127.0.0.1:8000"),
+            ("127.0.0.1", "127.0.0.1", "http://127.0.0.1:8000"),
+            ("localhost", "localhost", "http://localhost:8000"),
+            ("::1", "::1", "http://[::1]:8000"),
+            ("[::1]", "::1", "http://[::1]:8000"),
+        ],
     )
     def test_bind_host_is_normalized_once_for_run_and_auth(
         self, mocker: Any, monkeypatch: Any, host: str | None, bound: str, expected_url: str
@@ -394,15 +350,14 @@ class TestMcpServerLoopbackDefault:
         require_mcp()
         monkeypatch.setenv(BEARER_ENV, _VALID_TOKEN)
         fake_server, captured = _install_fake_mcp_module(mocker)
-        args = ["mcp-server", "--transport", "streamable-http"]
-        if host is not None:
-            args += ["--host", host]
 
-        result = CliRunner(mix_stderr=False).invoke(cli, args, catch_exceptions=False)
+        result = CliRunner(mix_stderr=False).invoke(cli, _serve_args(host), catch_exceptions=False)
 
         assert result.exit_code == 0
         assert fake_server.run.call_args.kwargs["host"] == bound
-        assert str(captured["kwargs"]["auth"].issuer_url).rstrip("/") == expected_url
+        auth_settings = captured["kwargs"]["auth"]
+        assert str(auth_settings.issuer_url).rstrip("/") == expected_url
+        assert str(auth_settings.resource_server_url).rstrip("/") == expected_url
 
     def test_json_token_refusal_is_invalid_input(
         self, mocker: Any, monkeypatch: Any
@@ -514,25 +469,21 @@ class TestMcpServerNonLoopbackAuth:
         self, mocker: Any, monkeypatch: Any
     ) -> None:
         require_mcp()
+        from garmin_cli.mcp_auth import StaticBearerTokenVerifier
+
         monkeypatch.setenv(BEARER_ENV, _VALID_TOKEN)
         fake_server, captured = _install_fake_mcp_module(mocker)
-        runner = CliRunner(mix_stderr=False)
 
-        result = runner.invoke(
-            cli,
-            [
-                "mcp-server",
-                "--transport", "streamable-http",
-                "--host", "0.0.0.0",
-                "--port", "9443",
-            ],
-            catch_exceptions=False,
+        result = CliRunner(mix_stderr=False).invoke(
+            cli, [*_serve_args("0.0.0.0"), "--port", "9443"], catch_exceptions=False
         )
 
         assert result.exit_code == 0
+        assert isinstance(captured["kwargs"]["token_verifier"], StaticBearerTokenVerifier)
+        assert fake_server.run.call_args.kwargs["host"] == "0.0.0.0"
         auth_settings = captured["kwargs"]["auth"]
-        assert "9443" in str(auth_settings.issuer_url)
-        assert "9443" in str(auth_settings.resource_server_url)
+        assert str(auth_settings.issuer_url).rstrip("/") == "http://0.0.0.0:9443"
+        assert str(auth_settings.resource_server_url).rstrip("/") == "http://0.0.0.0:9443"
 
 
 def test_bearer_token_not_logged(

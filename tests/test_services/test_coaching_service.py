@@ -19,10 +19,7 @@ def _daily_rows(field: str, as_of: date, values: list[int]) -> list[dict[str, ob
 
 
 class TestCoachSnapshotRequestBudget:
-    def test_default_budget(self) -> None:
-        assert coach_snapshot_request_budget(28) == 15
-
-    @pytest.mark.parametrize(("baseline_days", "budget"), [(30, 15), (31, 17), (61, 17), (62, 19), (90, 19)])
+    @pytest.mark.parametrize(("baseline_days", "budget"), [(28, 15), (30, 15), (31, 17), (61, 17), (62, 19), (90, 19)])
     def test_sleep_and_body_battery_charge_one_request_per_31_dates(
         self, baseline_days: int, budget: int
     ) -> None:

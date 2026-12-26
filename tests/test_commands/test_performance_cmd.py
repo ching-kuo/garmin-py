@@ -182,7 +182,7 @@ class TestPerformanceVo2maxCommand:
 
     def test_vo2max_default_limits_output_to_latest_day(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands.performance.ensure_authenticated")
-        mocker.patch(
+        mock_latest = mocker.patch(
             "garmin_cli.services.performance.get_latest_vo2max",
             return_value=[
                 {
@@ -208,6 +208,7 @@ class TestPerformanceVo2maxCommand:
         result = runner.invoke(cli, ["--json", "performance", "vo2max"])
 
         assert result.exit_code == 0
+        mock_latest.assert_called_once_with()
         parsed = json.loads(result.output)
         assert parsed["data"] == [
             {"date": "2026-03-10", "vo2max": 54.0, "sport": "generic"},

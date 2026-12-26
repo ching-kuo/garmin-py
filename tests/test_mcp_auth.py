@@ -29,29 +29,10 @@ def _verify(verifier: StaticBearerTokenVerifier, token: str) -> AccessToken | No
 class TestStaticBearerTokenVerifierInit:
     """Constructor enforces a non-empty token of at least the minimum length."""
 
-    def test_stores_token(self) -> None:
-        v = StaticBearerTokenVerifier(_TOKEN)
-        # Must be readable for verify_token to use it; internal-name access is fine
-        # in tests since this is the same module's contract.
-        result = _verify(v, _TOKEN)
-        assert result is not None
-
     def test_strips_surrounding_whitespace(self) -> None:
         v = StaticBearerTokenVerifier(f"  {_TOKEN}  ")
         assert _verify(v, _TOKEN) is not None
         assert _verify(v, f"  {_TOKEN}  ") is None  # whitespace not stored, so doesn't match
-
-    def test_empty_string_raises(self) -> None:
-        with pytest.raises(ValueError, match=BEARER_ENV):
-            StaticBearerTokenVerifier("")
-
-    def test_whitespace_only_raises(self) -> None:
-        with pytest.raises(ValueError, match=BEARER_ENV):
-            StaticBearerTokenVerifier("   ")
-
-    def test_tab_only_raises(self) -> None:
-        with pytest.raises(ValueError, match=BEARER_ENV):
-            StaticBearerTokenVerifier("\t\n")
 
     def test_short_token_raises_with_generation_hint(self) -> None:
         with pytest.raises(ValueError, match=f"at least {MIN_BEARER_TOKEN_LENGTH}") as excinfo:
@@ -59,9 +40,11 @@ class TestStaticBearerTokenVerifierInit:
         assert BEARER_TOKEN_HINT in str(excinfo.value)
 
     @pytest.mark.parametrize(
-        "token", ["ä" * MIN_BEARER_TOKEN_LENGTH, "a b" * MIN_BEARER_TOKEN_LENGTH, "=" + "a" * 40]
+        "token",
+        ["", "   ", "\t\n", "ä" * MIN_BEARER_TOKEN_LENGTH, "a b" * MIN_BEARER_TOKEN_LENGTH, "=" + "a" * 40],
+        ids=["empty", "spaces", "tab-newline", "non-ascii", "inner-space", "leading-padding"],
     )
-    def test_non_b64token_charset_raises(self, token: str) -> None:
+    def test_blank_or_non_b64token_raises(self, token: str) -> None:
         with pytest.raises(ValueError, match=BEARER_ENV):
             StaticBearerTokenVerifier(token)
 
@@ -86,32 +69,26 @@ class TestVerifyToken:
         assert result.client_id == "garmin-cli-mcp"
         assert result.scopes == ["mcp.write"]
 
-    def test_mismatch_returns_none(self) -> None:
+    @pytest.mark.parametrize(
+        "presented",
+        [
+            pytest.param(_TOKEN[:-3] + "abc", id="same-length-mismatch"),
+            pytest.param("", id="empty"),
+            pytest.param("sécret-ünicode-token", id="non-ascii"),
+            pytest.param(_TOKEN + "-extra", id="extra-suffix"),
+            pytest.param(_TOKEN[:-1], id="prefix-only"),
+            # The verifier does NOT strip incoming tokens -- bytes must match exactly.
+            pytest.param(f" {_TOKEN}", id="leading-space"),
+            pytest.param(f"{_TOKEN} ", id="trailing-space"),
+            pytest.param(f"  {_TOKEN}  ", id="padded-both-sides"),
+        ],
+    )
+    def test_non_matching_token_returns_none(self, presented: str) -> None:
         v = StaticBearerTokenVerifier(_TOKEN)
-        assert _verify(v, _TOKEN[:-3] + "abc") is None
-
-    def test_empty_token_returns_none(self) -> None:
-        v = StaticBearerTokenVerifier(_TOKEN)
-        assert _verify(v, "") is None
-
-    def test_non_ascii_token_returns_none(self) -> None:
-        v = StaticBearerTokenVerifier(_TOKEN)
-        assert _verify(v, "sécret-ünicode-token") is None
+        assert _verify(v, presented) is None
 
     def test_uses_constant_time_compare(self, mocker: Any) -> None:
         spy = mocker.spy(__import__("hmac"), "compare_digest")
         v = StaticBearerTokenVerifier(_TOKEN)
         _verify(v, _TOKEN)
         assert spy.called, "verify_token must use hmac.compare_digest"
-
-    def test_prefix_match_rejected(self) -> None:
-        v = StaticBearerTokenVerifier(_TOKEN)
-        assert _verify(v, _TOKEN + "-extra") is None
-        assert _verify(v, _TOKEN[:-1]) is None
-
-    def test_whitespace_padded_incoming_token_rejected(self) -> None:
-        """The verifier does NOT strip incoming tokens -- bytes must match exactly."""
-        v = StaticBearerTokenVerifier(_TOKEN)
-        assert _verify(v, f" {_TOKEN}") is None
-        assert _verify(v, f"{_TOKEN} ") is None
-        assert _verify(v, f"  {_TOKEN}  ") is None

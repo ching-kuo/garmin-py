@@ -48,13 +48,6 @@ def test_locally_owned_result_schemas_are_precise() -> None:
     }
 
 
-def test_every_registered_tool_has_annotations() -> None:
-    server = create_mcp_server(_config())
-    tools = asyncio.run(server.list_tools())
-    assert tools
-    assert all(tool.annotations is not None for tool in tools)
-
-
 def test_server_instructions_and_cache_hints() -> None:
     server = create_mcp_server(_config())
     assert 300 <= len(SERVER_INSTRUCTIONS.split()) <= 500

@@ -79,21 +79,35 @@ class TestCoachSnapshot:
         assert result["provenance"]["estimated_requests"] == 15
         assert result["provenance"]["completed_requests"] == 14
 
-    def test_stress_is_one_range_request_split_into_current(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("getter", "raw_key", "signal_name", "baseline", "current"),
+        [
+            ("get_stress_range", "avgStressLevel", "stress", 30, 0),
+            ("get_resting_hr_range", "restingHeartRate", "resting_heart_rate", 50, 44),
+        ],
+        ids=["stress", "resting_hr"],
+    )
+    def test_signal_is_one_range_request_split_into_current(
+        self, mocker: Any, getter: str, raw_key: str, signal_name: str, baseline: int, current: int
+    ) -> None:
         _stub_reads(mocker)
         days = [Date(2026, 7, 6 + offset) for offset in range(9)]
-        stress = mocker.patch(
-            "garmin_cli.services.coaching_snapshot.get_stress_range",
-            return_value=[{"calendarDate": day.isoformat(), "avgStressLevel": 30} for day in days]
-            + [{"calendarDate": "2026-07-15", "avgStressLevel": 0}],
+        read = mocker.patch(
+            f"garmin_cli.services.coaching_snapshot.{getter}",
+            return_value=[{"calendarDate": day.isoformat(), raw_key: baseline} for day in days]
+            + [{"calendarDate": "2026-07-15", raw_key: current}],
+        )
+        readiness = mocker.patch(
+            "garmin_cli.services.coaching_snapshot.get_training_readiness_range", return_value=[]
         )
 
         result = _call(create_mcp_server(_config()), "coach_snapshot", {"date": "2026-07-15"})
 
-        stress.assert_called_once_with(Date(2026, 7, 6), Date(2026, 7, 15))
-        signal = next(s for s in result["recovery"]["signals"] if s["signal"] == "stress")
-        assert (signal["current_value"], signal["current_value_date"]) == (0, "2026-07-15")
-        assert (signal["sample_count"], signal["baseline_median"]) == (9, 30)
+        read.assert_called_once_with(Date(2026, 7, 6), Date(2026, 7, 15))
+        readiness.assert_called_once_with(Date(2026, 7, 15), Date(2026, 7, 15))
+        signal = next(s for s in result["recovery"]["signals"] if s["signal"] == signal_name)
+        assert (signal["current_value"], signal["current_value_date"]) == (current, "2026-07-15")
+        assert (signal["sample_count"], signal["baseline_median"]) == (9, baseline)
 
     def test_stress_with_only_todays_row_reports_prior_days_no_data(self, mocker: Any) -> None:
         _stub_reads(mocker)
@@ -106,28 +120,6 @@ class TestCoachSnapshot:
 
         assert {"section": "stress", "reason": "no_data"} in result["unavailable"]
         assert not any(entry["section"] == "current_stress" for entry in result["unavailable"])
-
-    def test_resting_hr_is_one_range_request_split_into_current(self, mocker: Any) -> None:
-        _stub_reads(mocker)
-        days = [Date(2026, 7, 6 + offset) for offset in range(10)]
-        rhr = mocker.patch(
-            "garmin_cli.services.coaching_snapshot.get_resting_hr_range",
-            return_value=[{"calendarDate": day.isoformat(), "restingHeartRate": 50} for day in days[:-1]]
-            + [{"calendarDate": "2026-07-15", "restingHeartRate": 44}],
-        )
-        readiness = mocker.patch(
-            "garmin_cli.services.coaching_snapshot.get_training_readiness_range", return_value=[]
-        )
-
-        result = _call(create_mcp_server(_config()), "coach_snapshot", {"date": "2026-07-15"})
-
-        rhr.assert_called_once_with(Date(2026, 7, 6), Date(2026, 7, 15))
-        readiness.assert_called_once_with(Date(2026, 7, 15), Date(2026, 7, 15))
-        signal = next(s for s in result["recovery"]["signals"] if s["signal"] == "resting_heart_rate")
-        assert signal["current_value"] == 44
-        assert signal["current_value_date"] == "2026-07-15"
-        assert signal["sample_count"] == 9
-        assert signal["baseline_median"] == 50
 
     @pytest.mark.parametrize("code", ["NOT_FOUND", "SERVER_ERROR"])
     def test_failed_resting_hr_range_also_reports_the_current_value(self, mocker: Any, code: str) -> None:

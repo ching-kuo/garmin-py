@@ -109,13 +109,6 @@ class TestYamlDates:
 
 class TestPreview:
 
-    def test_trailing_json_after_file(self, mocker: Any, tmp_path: Path) -> None:
-        mocker.patch("garmin_cli.commands.plan.ensure_authenticated")
-        _patch_calendar(mocker)
-        result = _invoke(["plan", "preview", _plan_file(tmp_path), "--json"])
-        assert result.exit_code == 0, result.output
-        assert json.loads(result.stdout)["command"] == "plan preview"
-
     def test_table_escapes_control_characters_json_keeps_them(self, mocker: Any, tmp_path: Path) -> None:
         mocker.patch("garmin_cli.commands.plan.ensure_authenticated")
         _patch_calendar(mocker)
@@ -125,10 +118,17 @@ class TestPreview:
         as_json = _invoke(["--json", "plan", "preview", _plan_file(tmp_path, plan)])
         assert json.loads(as_json.stdout)["data"][0]["operations"][0]["entry_id"] == "run\x1b[2K"
 
-    def test_json_file_returns_the_service_diff(self, mocker: Any, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("before", "after"),
+        [(["--json"], []), ([], ["--json"])],
+        ids=["json-before-command", "json-after-command"],
+    )
+    def test_json_file_returns_the_service_diff(
+        self, mocker: Any, tmp_path: Path, before: list[str], after: list[str]
+    ) -> None:
         auth = mocker.patch("garmin_cli.commands.plan.ensure_authenticated")
         _patch_calendar(mocker)
-        result = _invoke(["--json", "plan", "preview", _plan_file(tmp_path)])
+        result = _invoke([*before, "plan", "preview", _plan_file(tmp_path), *after])
         assert result.exit_code == 0, result.output
         envelope = json.loads(result.stdout)
         assert envelope["command"] == "plan preview"
@@ -153,6 +153,17 @@ class TestPreview:
         result = _invoke(["plan", "preview", _plan_file(tmp_path)])
         assert result.exit_code == 1
         assert "destination_occupied" in result.stdout
+
+    def test_incomplete_json_result_is_ok_envelope_with_exit_1(self, mocker: Any, tmp_path: Path) -> None:
+        mocker.patch("garmin_cli.commands.plan.ensure_authenticated")
+        mocker.patch(
+            "garmin_cli.services.schedule_writes.get_calendar_range",
+            return_value=[{"date": "2026-07-10", "workoutId": 77, "workoutScheduleId": 5}],
+        )
+        mocker.patch("garmin_cli.services.plan_apply.get_workout", return_value=WORKOUT_RAW)
+        result = _invoke(["--json", "plan", "preview", _plan_file(tmp_path)])
+        envelope = json.loads(result.stdout)
+        assert (result.exit_code, envelope["ok"], envelope["data"][0]["complete"]) == (1, True, False)
 
     def test_incomplete_calendar_read_is_an_error_not_a_diff(self, mocker: Any, tmp_path: Path) -> None:
         def connectapi(path: str, **_: Any) -> Any:
@@ -194,17 +205,6 @@ class TestPreview:
         assert result.exit_code == 1
         assert "--json" in result.stderr
         auth.assert_not_called()
-
-    def test_incomplete_json_result_is_ok_envelope_with_exit_1(self, mocker: Any, tmp_path: Path) -> None:
-        mocker.patch("garmin_cli.commands.plan.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.services.schedule_writes.get_calendar_range",
-            return_value=[{"date": "2026-07-10", "workoutId": 77, "workoutScheduleId": 5}],
-        )
-        mocker.patch("garmin_cli.services.plan_apply.get_workout", return_value=WORKOUT_RAW)
-        result = _invoke(["--json", "plan", "preview", _plan_file(tmp_path)])
-        envelope = json.loads(result.stdout)
-        assert (result.exit_code, envelope["ok"], envelope["data"][0]["complete"]) == (1, True, False)
 
     @pytest.mark.parametrize(("yaml_text", "message"), [
         ("name: x\nstart_date: 2026-07-01\nend_date: 2026-07-14\n2026-07-10: 1\nentries: []\n",
@@ -289,26 +289,19 @@ class TestApply:
         assert apply.called is applied
         assert result.exit_code == (0 if applied else 1)
 
-    def test_stdin_dry_run_needs_no_yes(self, mocker: Any) -> None:
+    @pytest.mark.parametrize("source", ["file", "stdin"])
+    def test_dry_run_previews_without_writing_or_confirming(self, mocker: Any, tmp_path: Path, source: str) -> None:
         mocker.patch("garmin_cli.commands.plan.ensure_authenticated")
         _patch_calendar(mocker)
         apply = mocker.patch("garmin_cli.commands.plan.apply_training_plan")
-        result = _invoke(["--json", "plan", "apply", "-", "--dry-run"], stdin=json.dumps(PLAN))
+        path, stdin = (_plan_file(tmp_path), None) if source == "file" else ("-", json.dumps(PLAN))
+        result = _invoke(["--json", "plan", "apply", path, "--dry-run"], stdin=stdin)
         assert result.exit_code == 0, result.output
         assert json.loads(result.stdout)["data"][0]["operations"][0]["action"] == "keep"
         apply.assert_not_called()
 
     def test_help_says_stdin_needs_confirm_unless_dry_run(self) -> None:
         assert "unless --dry-run" in _invoke(["plan", "apply", "--help"]).stdout
-
-    def test_dry_run_previews_without_writing_or_confirming(self, mocker: Any, tmp_path: Path) -> None:
-        mocker.patch("garmin_cli.commands.plan.ensure_authenticated")
-        _patch_calendar(mocker)
-        apply = mocker.patch("garmin_cli.commands.plan.apply_training_plan")
-        result = _invoke(["--json", "plan", "apply", _plan_file(tmp_path), "--dry-run"])
-        assert result.exit_code == 0, result.output
-        assert json.loads(result.stdout)["data"][0]["operations"][0]["action"] == "keep"
-        apply.assert_not_called()
 
     def test_invalid_plan_is_invalid_input(self, mocker: Any, tmp_path: Path) -> None:
         apply = mocker.patch("garmin_cli.commands.plan.apply_training_plan")

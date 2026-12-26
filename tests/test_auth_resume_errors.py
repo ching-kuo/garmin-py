@@ -45,20 +45,47 @@ def _chained(outer: Exception, cause: BaseException) -> Exception:
 
 
 @pytest.mark.parametrize(
-    ("exc", "code"),
+    ("step", "exc", "code"),
     [
-        (_http_error(503), "SERVER_ERROR"),
-        (_http_error(429), "RATE_LIMITED"),
-        (GarminConnectTooManyRequestsError("returned 427"), "RATE_LIMITED"),
-        (requests.Timeout("read timed out"), "NETWORK_ERROR"),
-        (ValueError("unexpected payload"), "AUTH_FAILED"),
+        ("session_connectapi", _http_error(503), "SERVER_ERROR"),
+        ("session_connectapi", _http_error(429), "RATE_LIMITED"),
+        ("session_connectapi", GarminConnectTooManyRequestsError("returned 427"), "RATE_LIMITED"),
+        ("session_connectapi", requests.Timeout("read timed out"), "NETWORK_ERROR"),
+        ("session_connectapi", ValueError("unexpected payload"), "AUTH_FAILED"),
+        ("resume", make_requests_http_error(503), "SERVER_ERROR"),
+        ("resume", make_requests_http_error(429), "RATE_LIMITED"),
+        ("resume", requests.Timeout("profile load timed out"), "NETWORK_ERROR"),
+        (
+            "resume",
+            _chained(
+                GarminConnectAuthenticationError("Failed to retrieve social profile"),
+                make_requests_http_error(502),
+            ),
+            "SERVER_ERROR",
+        ),
+        ("resume", PermissionError("denied"), "AUTH_FAILED"),
+    ],
+    ids=[
+        "probe-503",
+        "probe-429",
+        "probe-library-throttle",
+        "probe-timeout",
+        "probe-unexpected-payload",
+        "resume-503",
+        "resume-429",
+        "resume-timeout",
+        "resume-chained-502",
+        "resume-permission-denied",
     ],
 )
-def test_probe_failure_is_classified_without_logging_in(
-    garth: MagicMock, tmp_path: Path, exc: Exception, code: str
+def test_probe_or_resume_failure_is_classified_without_logging_in(
+    garth: MagicMock, tmp_path: Path, step: str, exc: Exception, code: str
 ) -> None:
-    """A throttled, failing, or unreachable probe is not a bad session: no re-login."""
-    garth.session_connectapi.side_effect = exc
+    """A throttled, failing, or unreachable probe is not a bad session: no re-login.
+
+    Resuming makes profile requests; their throttles/5xx/timeouts are not bad sessions either.
+    """
+    getattr(garth, step).side_effect = exc
 
     with pytest.raises(GarminCliError) as exc_info:
         ensure_authenticated(_config(tmp_path))
@@ -87,35 +114,6 @@ def test_status_probe_reports_classified_error_code(
     result = probe_session_status(_config(tmp_path))
 
     assert (result.authenticated, result.error_code) == (False, code)
-
-
-@pytest.mark.parametrize(
-    ("exc", "code"),
-    [
-        (make_requests_http_error(503), "SERVER_ERROR"),
-        (make_requests_http_error(429), "RATE_LIMITED"),
-        (requests.Timeout("profile load timed out"), "NETWORK_ERROR"),
-        (
-            _chained(
-                GarminConnectAuthenticationError("Failed to retrieve social profile"),
-                make_requests_http_error(502),
-            ),
-            "SERVER_ERROR",
-        ),
-        (PermissionError("denied"), "AUTH_FAILED"),
-    ],
-)
-def test_resume_failure_is_classified_without_logging_in(
-    garth: MagicMock, tmp_path: Path, exc: Exception, code: str
-) -> None:
-    """Resuming makes profile requests; their throttles/5xx/timeouts are not bad sessions."""
-    garth.resume.side_effect = exc
-
-    with pytest.raises(GarminCliError) as exc_info:
-        ensure_authenticated(_config(tmp_path))
-
-    assert exc_info.value.error_code == code
-    garth.login.assert_not_called()
 
 
 def test_resume_rejected_by_garmin_falls_back_to_login(garth: MagicMock, tmp_path: Path) -> None:

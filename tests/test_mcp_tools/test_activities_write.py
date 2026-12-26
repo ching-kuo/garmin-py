@@ -17,7 +17,7 @@ from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
 from garmin_cli.exceptions import GarminCliError  # noqa: E402
 from garmin_cli.mcp_server import create_mcp_server  # noqa: E402
-from tests.test_mcp_tools.support import _call, _config, _tool_annotations  # noqa: E402
+from tests.test_mcp_tools.support import _call, _config  # noqa: E402
 
 _MODULE = "garmin_cli.mcp_tools.activities_write"
 
@@ -38,19 +38,6 @@ class TestMcpActivityDelete:
         assert event.tool == "activity_delete"
         assert event.outcome == "success"
         assert event.activity_id == 12345
-
-    def test_destructive_annotation(self) -> None:
-        server = create_mcp_server(_config())
-        ann = _tool_annotations(server, "activity_delete")
-        assert ann is not None
-        assert ann.destructive_hint is True
-
-    def test_invalid_activity_id(self, mocker: Any) -> None:
-        delete = mocker.patch(f"{_MODULE}.delete_activity")
-        server = create_mcp_server(_config())
-        with pytest.raises(ToolError, match="positive"):
-            _call(server, "activity_delete", {"activity_id": -1})
-        delete.assert_not_called()
 
     def test_auth_missing(self, mocker: Any) -> None:
         mocker.patch(
@@ -86,12 +73,6 @@ class TestMcpActivityRename:
         # Name reduced to length only in the audit log.
         assert event.name_len == len("Evening Ride")
 
-    def test_destructive_annotation(self) -> None:
-        server = create_mcp_server(_config())
-        ann = _tool_annotations(server, "activity_rename")
-        assert ann is not None
-        assert ann.destructive_hint is True
-
     @pytest.mark.parametrize("bad_name", ["", "   "])
     def test_empty_name_returns_validation_envelope(self, mocker: Any, bad_name: str) -> None:
         mocker.patch(f"{_MODULE}.ensure_authenticated")
@@ -106,11 +87,6 @@ class TestMcpActivityRename:
         rename.assert_not_called()
         event = log.call_args.args[0]
         assert event.outcome == "failed-validation"
-
-    def test_invalid_activity_id(self) -> None:
-        server = create_mcp_server(_config())
-        with pytest.raises(ToolError, match="positive"):
-            _call(server, "activity_rename", {"activity_id": 0, "name": "x"})
 
 
 class TestMcpActivitySetType:
@@ -129,12 +105,6 @@ class TestMcpActivitySetType:
         assert event.tool == "activity_set_type"
         assert event.outcome == "success"
         assert event.type_key == "cycling"
-
-    def test_destructive_annotation(self) -> None:
-        server = create_mcp_server(_config())
-        ann = _tool_annotations(server, "activity_set_type")
-        assert ann is not None
-        assert ann.destructive_hint is True
 
     def test_blank_key_returns_validation_envelope(self, mocker: Any) -> None:
         mocker.patch(f"{_MODULE}.ensure_authenticated")
@@ -164,7 +134,18 @@ class TestMcpActivitySetType:
         event = log.call_args.args[0]
         assert event.outcome == "failed-validation"
 
-    def test_invalid_activity_id(self) -> None:
-        server = create_mcp_server(_config())
-        with pytest.raises(ToolError, match="positive"):
-            _call(server, "activity_set_type", {"activity_id": 0, "type_key": "running"})
+
+@pytest.mark.parametrize(
+    ("tool", "args", "writer"),
+    [
+        ("activity_delete", {"activity_id": -1}, "delete_activity"),
+        ("activity_rename", {"activity_id": 0, "name": "x"}, "set_activity_name"),
+        ("activity_set_type", {"activity_id": 0, "type_key": "running"}, "set_activity_type"),
+    ],
+)
+def test_non_positive_id_is_rejected(mocker: Any, tool: str, args: dict[str, Any], writer: str) -> None:
+    write = mocker.patch(f"{_MODULE}.{writer}")
+    server = create_mcp_server(_config())
+    with pytest.raises(ToolError, match="positive"):
+        _call(server, tool, args)
+    write.assert_not_called()

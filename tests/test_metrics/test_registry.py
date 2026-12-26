@@ -66,9 +66,17 @@ class TestResolve:
         entry = REGISTRY["norm_power_w"]
         assert resolve(entry, {"normPower": None, "summaryDTO": {"normPower": 195}}) == 195
 
-    def test_formatter_applied(self) -> None:
-        entry = REGISTRY["avg_speed_kmh"]
-        assert resolve(entry, {"averageSpeed": 10.0}) == pytest.approx(36.0, rel=0.01)
+    @pytest.mark.parametrize(
+        ("key", "activity", "expected"),
+        [
+            ("avg_speed_kmh", {"averageSpeed": 10.0}, 36.0),
+            ("distance_km", {"distance": 12500.0}, 12.5),
+            ("duration_min", {"duration": 1800.0}, 30.0),
+            ("recovery_time_h", {"recoveryTime": 1440}, 24.0),
+        ],
+    )
+    def test_formatter_applied(self, key: str, activity: dict[str, Any], expected: float) -> None:
+        assert resolve(REGISTRY[key], activity) == pytest.approx(expected, rel=0.01)
 
     def test_formatter_not_applied_to_none(self) -> None:
         entry = REGISTRY["avg_speed_kmh"]
@@ -77,18 +85,6 @@ class TestResolve:
     def test_summary_dto_arg_used_for_summary_paths(self) -> None:
         entry = REGISTRY["max_hr"]
         assert resolve(entry, {"otherStuff": True}, {"maxHR": 180}) == 180
-
-    def test_distance_km_division(self) -> None:
-        entry = REGISTRY["distance_km"]
-        assert resolve(entry, {"distance": 12500.0}) == pytest.approx(12.5, rel=0.01)
-
-    def test_duration_min_division(self) -> None:
-        entry = REGISTRY["duration_min"]
-        assert resolve(entry, {"duration": 1800.0}) == pytest.approx(30.0, rel=0.01)
-
-    def test_recovery_time_h_division(self) -> None:
-        entry = REGISTRY["recovery_time_h"]
-        assert resolve(entry, {"recoveryTime": 1440}) == pytest.approx(24.0, rel=0.01)
 
     def test_nested_type_key_resolved(self) -> None:
         entry = REGISTRY["type"]
@@ -219,11 +215,6 @@ def test_back_compat_legacy_detail_keys(fixture_name: str, request: pytest.Fixtu
         )
 
 
-def test_legacy_detail_keys_keep_legacy_positions() -> None:
-    """Legacy column positions must be preserved (no reordering, only appending)."""
-    assert COLUMNS_ACTIVITY_DETAIL[: len(_LEGACY_DETAIL_KEYS)] == _LEGACY_DETAIL_KEYS
-
-
 def test_resolve_with_summary_dto_none_walks_activity(
     cycling_summary_dto_payload: dict[str, Any],
 ) -> None:
@@ -231,3 +222,8 @@ def test_resolve_with_summary_dto_none_walks_activity(
     entry = REGISTRY["norm_power_w"]
     assert resolve(entry, cycling_summary_dto_payload) == 200
     assert resolve(entry, cycling_summary_dto_payload, None) == 200
+
+
+def test_legacy_detail_keys_keep_legacy_positions() -> None:
+    """Legacy column positions must be preserved (no reordering, only appending)."""
+    assert COLUMNS_ACTIVITY_DETAIL[: len(_LEGACY_DETAIL_KEYS)] == _LEGACY_DETAIL_KEYS

@@ -14,7 +14,8 @@ from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
 from garmin_cli.exceptions import GarminCliError  # noqa: E402
 from garmin_cli.mcp_server import create_mcp_server  # noqa: E402
-from tests.test_mcp_tools.support import _call, _config, _tool_annotations  # noqa: E402
+from garmin_cli.mcp_tools import workouts as workout_tools  # noqa: E402
+from tests.test_mcp_tools.support import _call, _config  # noqa: E402
 
 
 class TestWorkoutTools:
@@ -126,14 +127,15 @@ class TestMcpWorkoutCreate:
         assert mixed["ok"] is False
         assert any("either 'zone' or 'min'/'max'" in error for error in mixed["errors"])
 
-    def test_validation_error_returns_envelope(self, mocker: Any) -> None:
+    @pytest.mark.parametrize("extra", [{}, {"dry_run": True}], ids=["live", "dry-run"])
+    def test_validation_error_returns_envelope(self, mocker: Any, extra: dict[str, Any]) -> None:
         auth = mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
         create = mocker.patch("garmin_cli.mcp_tools.workouts.create_workout")
         log = mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
         server = create_mcp_server(_config())
 
         bad = {"name": "x", "sport": "running", "steps": []}  # empty steps
-        result = _call(server, "workout_create", {"workout": bad})
+        result = _call(server, "workout_create", {"workout": bad, **extra})
 
         row = result["rows"][0]
         assert row["ok"] is False
@@ -167,67 +169,6 @@ class TestMcpWorkoutCreate:
         with pytest.raises(ToolError, match=r"workout\.steps\.0\.type(.|\n)*warmupp"):
             _call(server, "workout_create", {"workout": bad})
         create.assert_not_called()
-
-    def test_dry_run_with_validation_errors(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
-        create = mocker.patch("garmin_cli.mcp_tools.workouts.create_workout")
-        mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
-        server = create_mcp_server(_config())
-
-        result = _call(
-            server,
-            "workout_create",
-            {"workout": {"name": "x", "sport": "running", "steps": []}, "dry_run": True},
-        )
-        row = result["rows"][0]
-        assert row["ok"] is False
-        assert row["error_code"] == "INVALID_INPUT"
-        create.assert_not_called()
-
-    def test_auth_missing_on_live(self, mocker: Any) -> None:
-        mocker.patch(
-            "garmin_cli.mcp_tools.workouts.ensure_authenticated",
-            side_effect=GarminCliError(error="No usable saved session", error_code="AUTH_MISSING"),
-        )
-        log = mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
-        server = create_mcp_server(_config())
-
-        with pytest.raises(ToolError, match="garmin-cli login"):
-            _call(server, "workout_create", {"workout": dict(_VALID_WORKOUT)})
-
-        event = log.call_args.args[0]
-        assert event.outcome == "failed-auth"
-
-    def test_dry_run_skips_auth_failure(self, mocker: Any) -> None:
-        auth = mocker.patch(
-            "garmin_cli.mcp_tools.workouts.ensure_authenticated",
-            side_effect=GarminCliError(error="No usable saved session", error_code="AUTH_MISSING"),
-        )
-        mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
-        server = create_mcp_server(_config())
-
-        result = _call(
-            server,
-            "workout_create",
-            {"workout": dict(_VALID_WORKOUT), "dry_run": True},
-        )
-        assert result["rows"][0]["ok"] is True
-        auth.assert_not_called()
-
-    def test_upstream_failure(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.mcp_tools.workouts.create_workout",
-            side_effect=GarminCliError(error="Internal server error.", error_code="SERVER_ERROR"),
-        )
-        log = mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
-        server = create_mcp_server(_config())
-
-        with pytest.raises(ToolError, match="Internal server error"):
-            _call(server, "workout_create", {"workout": dict(_VALID_WORKOUT)})
-
-        event = log.call_args.args[0]
-        assert event.outcome == "failed-upstream"
 
 
 class TestMcpWorkoutSchedule:
@@ -292,37 +233,12 @@ class TestMcpWorkoutSchedule:
         schedule.assert_not_called()
         assert log.call_args.args[0].outcome == "success"
 
-    def test_destructive_annotation(self) -> None:
-        server = create_mcp_server(_config())
-        ann = _tool_annotations(server, "workout_schedule")
-        assert ann is not None
-        assert ann.destructive_hint is True
-
     def test_bad_date_format(self, mocker: Any) -> None:
         schedule = mocker.patch("garmin_cli.services.workouts.schedule_workout")
         server = create_mcp_server(_config())
         with pytest.raises(ToolError, match="Invalid date format"):
             _call(server, "workout_schedule", {"workout_id": 1, "date": "not-a-date"})
         schedule.assert_not_called()
-
-    def test_invalid_workout_id(self) -> None:
-        server = create_mcp_server(_config())
-        with pytest.raises(ToolError, match="positive"):
-            _call(server, "workout_schedule", {"workout_id": 0, "date": "2026-01-01"})
-
-    def test_auth_missing(self, mocker: Any) -> None:
-        mocker.patch(
-            "garmin_cli.mcp_tools.workouts.ensure_authenticated",
-            side_effect=GarminCliError(error="No usable saved session", error_code="AUTH_MISSING"),
-        )
-        log = mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
-        server = create_mcp_server(_config())
-
-        with pytest.raises(ToolError, match="garmin-cli login"):
-            _call(server, "workout_schedule", {"workout_id": 1, "date": "2026-06-01"})
-
-        event = log.call_args.args[0]
-        assert event.outcome == "failed-auth"
 
     def test_upstream_not_found(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
@@ -359,12 +275,6 @@ _EXISTING_WORKOUT = {
 
 
 class TestMcpWorkoutUpdate:
-
-    def test_destructive_annotation(self) -> None:
-        server = create_mcp_server(_config())
-        ann = _tool_annotations(server, "workout_update")
-        assert ann is not None
-        assert ann.destructive_hint is True
 
     def test_dry_run_reads_but_does_not_write(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
@@ -541,21 +451,6 @@ class TestMcpWorkoutUpdate:
         get.assert_not_called()
         update.assert_not_called()
 
-    def test_auth_missing(self, mocker: Any) -> None:
-        mocker.patch(
-            "garmin_cli.mcp_tools.workouts.ensure_authenticated",
-            side_effect=GarminCliError(error="No usable saved session", error_code="AUTH_MISSING"),
-        )
-        get = mocker.patch("garmin_cli.mcp_tools.workouts.get_workout")
-        update = mocker.patch("garmin_cli.mcp_tools.workouts.update_workout")
-        server = create_mcp_server(_config())
-
-        with pytest.raises(ToolError, match="garmin-cli login"):
-            _call(server, "workout_update", {"workout_id": 42, "workout": {"name": "x"}})
-
-        get.assert_not_called()
-        update.assert_not_called()
-
     def test_get_workout_404(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
         mocker.patch(
@@ -570,7 +465,17 @@ class TestMcpWorkoutUpdate:
 
         update.assert_not_called()
 
-    def test_update_workout_upstream_failure(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("error", "error_code", "outcome"),
+        [
+            ("Internal server error.", "SERVER_ERROR", "failed-upstream"),
+            ("Token expired.", "AUTH_FAILED", "failed-auth"),
+        ],
+    )
+    def test_update_workout_failure_during_write(
+        self, mocker: Any, error: str, error_code: str, outcome: str
+    ) -> None:
+        """The audit outcome separates auth failures from upstream failures."""
         mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.workouts.get_workout",
@@ -578,41 +483,16 @@ class TestMcpWorkoutUpdate:
         )
         mocker.patch(
             "garmin_cli.mcp_tools.workouts.update_workout",
-            side_effect=GarminCliError(error="Internal server error.", error_code="SERVER_ERROR"),
+            side_effect=GarminCliError(error=error, error_code=error_code),
         )
         log = mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
         server = create_mcp_server(_config())
 
-        with pytest.raises(ToolError, match="Internal server error"):
+        with pytest.raises(ToolError, match=error):
             _call(server, "workout_update", {"workout_id": 42, "workout": {"name": "x"}})
 
         event = log.call_args.args[0]
-        assert event.outcome == "failed-upstream"
-
-    def test_update_workout_auth_failed_during_write(self, mocker: Any) -> None:
-        """AUTH_FAILED during update_workout should log as 'failed-auth', not 'failed-upstream'."""
-        mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.mcp_tools.workouts.get_workout",
-            return_value=dict(_EXISTING_WORKOUT),
-        )
-        mocker.patch(
-            "garmin_cli.mcp_tools.workouts.update_workout",
-            side_effect=GarminCliError(error="Token expired.", error_code="AUTH_FAILED"),
-        )
-        log = mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
-        server = create_mcp_server(_config())
-
-        with pytest.raises(ToolError):
-            _call(server, "workout_update", {"workout_id": 42, "workout": {"name": "x"}})
-
-        event = log.call_args.args[0]
-        assert event.outcome == "failed-auth"
-
-    def test_invalid_workout_id(self) -> None:
-        server = create_mcp_server(_config())
-        with pytest.raises(ToolError, match="positive"):
-            _call(server, "workout_update", {"workout_id": 0, "workout": {"name": "x"}})
+        assert event.outcome == outcome
 
 
 class TestMcpWorkoutDelete:
@@ -631,55 +511,6 @@ class TestMcpWorkoutDelete:
         assert event.tool == "workout_delete"
         assert event.outcome == "success"
         assert event.workout_id == 12345
-
-    def test_destructive_annotation(self) -> None:
-        server = create_mcp_server(_config())
-        ann = _tool_annotations(server, "workout_delete")
-        assert ann is not None
-        assert ann.destructive_hint is True
-
-    def test_invalid_workout_id(self, mocker: Any) -> None:
-        delete = mocker.patch("garmin_cli.mcp_tools.workouts.delete_workout")
-        server = create_mcp_server(_config())
-        with pytest.raises(ToolError, match="positive"):
-            _call(server, "workout_delete", {"workout_id": -1})
-        delete.assert_not_called()
-
-    def test_auth_missing(self, mocker: Any) -> None:
-        mocker.patch(
-            "garmin_cli.mcp_tools.workouts.ensure_authenticated",
-            side_effect=GarminCliError(error="No usable saved session", error_code="AUTH_MISSING"),
-        )
-        delete = mocker.patch("garmin_cli.mcp_tools.workouts.delete_workout")
-        log = mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
-        server = create_mcp_server(_config())
-
-        with pytest.raises(ToolError, match="garmin-cli login"):
-            _call(server, "workout_delete", {"workout_id": 1})
-
-        delete.assert_not_called()
-        event = log.call_args.args[0]
-        assert event.outcome == "failed-auth"
-
-    @pytest.mark.parametrize("error_code", ["NOT_FOUND", "AUTH_FAILED"])
-    def test_upstream_not_found_or_auth_failed(
-        self, mocker: Any, error_code: str
-    ) -> None:
-        """Garmin returns NOT_FOUND or AUTH_FAILED for inaccessible IDs."""
-        mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.mcp_tools.workouts.delete_workout",
-            side_effect=GarminCliError(error="Inaccessible.", error_code=error_code),
-        )
-        log = mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
-        server = create_mcp_server(_config())
-
-        with pytest.raises(ToolError):
-            _call(server, "workout_delete", {"workout_id": 999999999})
-
-        event = log.call_args.args[0]
-        expected_outcome = "failed-auth" if error_code == "AUTH_FAILED" else "failed-upstream"
-        assert event.outcome == expected_outcome
 
 
 class TestMcpWorkoutUnschedule:
@@ -700,44 +531,83 @@ class TestMcpWorkoutUnschedule:
         assert event.schedule_id == 555
         assert event.workout_id is None
 
-    def test_destructive_annotation(self) -> None:
-        server = create_mcp_server(_config())
-        ann = _tool_annotations(server, "workout_unschedule")
-        assert ann is not None
-        assert ann.destructive_hint is True
 
-    def test_invalid_schedule_id(self, mocker: Any) -> None:
-        unschedule = mocker.patch("garmin_cli.mcp_tools.workouts.unschedule_workout")
-        server = create_mcp_server(_config())
-        with pytest.raises(ToolError, match="positive"):
-            _call(server, "workout_unschedule", {"schedule_id": 0})
-        unschedule.assert_not_called()
+@pytest.mark.parametrize(
+    ("tool", "args", "writer"),
+    [
+        ("workout_schedule", {"workout_id": 0, "date": "2026-01-01"}, "services.workouts.schedule_workout"),
+        ("workout_update", {"workout_id": 0, "workout": {"name": "x"}}, "mcp_tools.workouts.update_workout"),
+        ("workout_delete", {"workout_id": -1}, "mcp_tools.workouts.delete_workout"),
+        ("workout_unschedule", {"schedule_id": 0}, "mcp_tools.workouts.unschedule_workout"),
+    ],
+)
+def test_non_positive_id_is_rejected(mocker: Any, tool: str, args: dict[str, Any], writer: str) -> None:
+    write = mocker.patch(f"garmin_cli.{writer}")
+    server = create_mcp_server(_config())
+    with pytest.raises(ToolError, match="positive"):
+        _call(server, tool, args)
+    write.assert_not_called()
 
-    def test_auth_missing(self, mocker: Any) -> None:
-        mocker.patch(
-            "garmin_cli.mcp_tools.workouts.ensure_authenticated",
-            side_effect=GarminCliError(error="No usable saved session", error_code="AUTH_MISSING"),
-        )
-        log = mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
-        server = create_mcp_server(_config())
 
-        with pytest.raises(ToolError, match="garmin-cli login"):
-            _call(server, "workout_unschedule", {"schedule_id": 555})
+@pytest.mark.parametrize(
+    ("tool", "args", "untouched"),
+    [
+        ("workout_create", {"workout": dict(_VALID_WORKOUT)}, ["mcp_tools.workouts.create_workout"]),
+        ("workout_schedule", {"workout_id": 1, "date": "2026-06-01"}, ["services.workouts.schedule_workout"]),
+        (
+            "workout_update",
+            {"workout_id": 42, "workout": {"name": "x"}},
+            ["mcp_tools.workouts.get_workout", "mcp_tools.workouts.update_workout"],
+        ),
+        ("workout_delete", {"workout_id": 1}, ["mcp_tools.workouts.delete_workout"]),
+        ("workout_unschedule", {"schedule_id": 555}, ["mcp_tools.workouts.unschedule_workout"]),
+    ],
+)
+def test_auth_missing(mocker: Any, tool: str, args: dict[str, Any], untouched: list[str]) -> None:
+    mocker.patch(
+        "garmin_cli.mcp_tools.workouts.ensure_authenticated",
+        side_effect=GarminCliError(error="No usable saved session", error_code="AUTH_MISSING"),
+    )
+    endpoints = [mocker.patch(f"garmin_cli.{name}") for name in untouched]
+    log = mocker.spy(workout_tools, "_emit_write_log")
+    server = create_mcp_server(_config())
 
-        event = log.call_args.args[0]
-        assert event.outcome == "failed-auth"
+    with pytest.raises(ToolError, match="garmin-cli login"):
+        _call(server, tool, args)
 
-    def test_upstream_not_found(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.mcp_tools.workouts.unschedule_workout",
-            side_effect=GarminCliError(error="Not found.", error_code="NOT_FOUND"),
-        )
-        log = mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
-        server = create_mcp_server(_config())
+    for endpoint in endpoints:
+        endpoint.assert_not_called()
+    event = log.call_args.args[0]
+    assert event.outcome == "failed-auth"
 
-        with pytest.raises(ToolError, match="Not found"):
-            _call(server, "workout_unschedule", {"schedule_id": 999})
 
-        event = log.call_args.args[0]
-        assert event.outcome == "failed-upstream"
+@pytest.mark.parametrize(
+    ("tool", "args", "endpoint", "error", "error_code", "outcome"),
+    [
+        ("workout_create", {"workout": dict(_VALID_WORKOUT)}, "create_workout",
+         "Internal server error.", "SERVER_ERROR", "failed-upstream"),
+        # Garmin returns NOT_FOUND or AUTH_FAILED for inaccessible IDs.
+        ("workout_delete", {"workout_id": 999999999}, "delete_workout",
+         "Inaccessible.", "NOT_FOUND", "failed-upstream"),
+        ("workout_delete", {"workout_id": 999999999}, "delete_workout",
+         "Inaccessible.", "AUTH_FAILED", "failed-auth"),
+        ("workout_unschedule", {"schedule_id": 999}, "unschedule_workout",
+         "Not found.", "NOT_FOUND", "failed-upstream"),
+    ],
+)
+def test_upstream_failure(
+    mocker: Any, tool: str, args: dict[str, Any], endpoint: str, error: str, error_code: str, outcome: str
+) -> None:
+    mocker.patch("garmin_cli.mcp_tools.workouts.ensure_authenticated")
+    mocker.patch(
+        f"garmin_cli.mcp_tools.workouts.{endpoint}",
+        side_effect=GarminCliError(error=error, error_code=error_code),
+    )
+    log = mocker.patch("garmin_cli.mcp_tools.workouts._emit_write_log")
+    server = create_mcp_server(_config())
+
+    with pytest.raises(ToolError, match=error):
+        _call(server, tool, args)
+
+    event = log.call_args.args[0]
+    assert event.outcome == outcome

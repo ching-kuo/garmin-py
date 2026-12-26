@@ -77,20 +77,6 @@ def test_failed_login_blocks_repeat_login_within_window(
     garth.login.assert_called_once()
 
 
-def test_rate_limited_login_is_cached_with_backoff_wait(
-    garth: MagicMock, clock: list[float], tmp_path: Path
-) -> None:
-    garth.login.side_effect = _http_error(429)
-    config = _config(tmp_path)
-
-    first = _auth_error(config)
-
-    assert first.error_code == "RATE_LIMITED"
-    assert first.retry_after_seconds == 60  # not the generic retry delay
-    assert _auth_error(config).error_code == "RATE_LIMITED"
-    garth.login.assert_called_once()
-
-
 def test_backoff_doubles_per_consecutive_failure_and_caps(
     garth: MagicMock, clock: list[float], tmp_path: Path
 ) -> None:
@@ -216,6 +202,7 @@ def _upstream_timeout() -> Exception:
     [
         (GarminConnectTooManyRequestsError("Too many login attempts"), "RATE_LIMITED", True),
         (_http_error(427), "RATE_LIMITED", True),
+        (_http_error(429), "RATE_LIMITED", True),
         (_wrapped_throttle(), "RATE_LIMITED", True),
         (GarminConnectAuthenticationError("Widget login failed"), "AUTH_FAILED", True),
         (_http_error(401), "AUTH_FAILED", True),
@@ -226,6 +213,20 @@ def _upstream_timeout() -> Exception:
         (ConnectionError("Connection refused"), "NETWORK_ERROR", False),
         (RuntimeError("unexpected SSO page"), "AUTH_FAILED", False),
     ],
+    ids=[
+        "library-throttle",
+        "http-427",
+        "http-429",
+        "wrapped-throttle",
+        "library-auth-rejection",
+        "http-401",
+        "http-403",
+        "http-503",
+        "upstream-timeout",
+        "missing-dependency",
+        "connection-refused",
+        "unexpected-page",
+    ],
 )
 def test_only_rejections_and_throttles_start_backoff(
     garth: MagicMock, clock: list[float], tmp_path: Path,
@@ -235,9 +236,10 @@ def test_only_rejections_and_throttles_start_backoff(
     config = _config(tmp_path)
 
     first = _auth_error(config)
-    _auth_error(config)
+    second = _auth_error(config)
 
-    assert first.error_code == code
+    assert first.error_code == second.error_code == code
+    assert first.retry_after_seconds == (60 if backs_off else None)  # not the generic retry delay
     assert (first.retry_after_seconds is not None) is backs_off
     assert garth.login.call_count == (1 if backs_off else 2)
     if not backs_off:

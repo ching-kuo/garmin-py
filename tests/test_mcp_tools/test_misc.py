@@ -237,37 +237,35 @@ class TestDeviceTools:
 
 class TestLoginStatus:
 
-    def test_login_status_authenticated(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("authenticated", "error_code", "detail"),
+        [
+            (True, None, "valid"),
+            (False, "AUTH_MISSING", "missing"),
+            (False, "AUTH_FAILED", "unusable"),  # e.g. a symlinked home
+        ],
+    )
+    def test_login_status_reports_the_probe_without_raising(
+        self, mocker: Any, authenticated: bool, error_code: str | None, detail: str
+    ) -> None:
 
         mocker.patch(
             "garmin_cli.mcp_tools.misc.probe_session_status",
             return_value=SessionProbeResult(
-                authenticated=True,
+                authenticated=authenticated,
                 garmin_home="/tmp/garth",
                 latency_ms=1.0,
-                detail="valid",
+                error_code=error_code,
+                detail=detail,
             ),
         )
         server = create_mcp_server(_config())
         result = _call(server, "login_status", {})
-        assert result["authenticated"] is True
+        assert result["authenticated"] is authenticated
         assert "garmin_home" in result
-
-    def test_login_status_not_authenticated(self, mocker: Any) -> None:
-
-        mocker.patch(
-            "garmin_cli.mcp_tools.misc.probe_session_status",
-            return_value=SessionProbeResult(
-                authenticated=False,
-                garmin_home="/tmp/garth",
-                latency_ms=1.0,
-                error_code="AUTH_MISSING",
-                detail="missing",
-            ),
-        )
-        server = create_mcp_server(_config())
-        result = _call(server, "login_status", {})
-        assert result["authenticated"] is False
+        # Reported only when the session could not be checked (next test).
+        assert result.get("error_code") is None
+        assert result.get("detail") is None
 
     def test_login_status_reports_why_the_session_could_not_be_checked(
         self, mocker: Any
@@ -315,22 +313,6 @@ class TestLoginStatus:
         assert (result["authenticated"], result["personal_api_key"]) == (False, True)
         assert (result.get("detail") == personal_api.KEY_ONLY_NOTE) is note
 
-    def test_login_status_symlink_is_non_raising(self, mocker: Any) -> None:
-
-        mocker.patch(
-            "garmin_cli.mcp_tools.misc.probe_session_status",
-            return_value=SessionProbeResult(
-                authenticated=False,
-                garmin_home="/tmp/garth",
-                latency_ms=1.0,
-                error_code="AUTH_FAILED",
-                detail="unusable",
-            ),
-        )
-        server = create_mcp_server(_config())
-        result = _call(server, "login_status", {})
-        assert result["authenticated"] is False
-
 
 class TestServerDoctor:
 
@@ -365,29 +347,24 @@ class TestSubmitMfaCode:
             _call(server, "submit_mfa_code", {"mfa_code": "   "})
         mock_complete.assert_not_called()
 
-    def test_submit_mfa_code_no_pending_login(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("mfa_code", "error", "error_code", "match"),
+        [
+            ("123456", "No Garmin login is awaiting an MFA code.", "INVALID_INPUT", "awaiting an MFA code"),
+            ("000000", "MFA verification failed.", "AUTH_FAILED", "MFA verification failed"),
+        ],
+        ids=["no-pending-login", "rejected-code"],
+    )
+    def test_submit_mfa_code_error(
+        self, mocker: Any, mfa_code: str, error: str, error_code: str, match: str
+    ) -> None:
         mocker.patch(
             "garmin_cli.mcp_tools.misc.complete_mfa_login",
-            side_effect=GarminCliError(
-                error="No Garmin login is awaiting an MFA code.",
-                error_code="INVALID_INPUT",
-            ),
+            side_effect=GarminCliError(error=error, error_code=error_code),
         )
         server = create_mcp_server(_config())
-        with pytest.raises(ToolError, match="awaiting an MFA code"):
-            _call(server, "submit_mfa_code", {"mfa_code": "123456"})
-
-    def test_submit_mfa_code_rejected_code(self, mocker: Any) -> None:
-        mocker.patch(
-            "garmin_cli.mcp_tools.misc.complete_mfa_login",
-            side_effect=GarminCliError(
-                error="MFA verification failed.",
-                error_code="AUTH_FAILED",
-            ),
-        )
-        server = create_mcp_server(_config())
-        with pytest.raises(ToolError, match="MFA verification failed"):
-            _call(server, "submit_mfa_code", {"mfa_code": "000000"})
+        with pytest.raises(ToolError, match=match):
+            _call(server, "submit_mfa_code", {"mfa_code": mfa_code})
 
 
 class TestReportSnapshot:
@@ -471,34 +448,32 @@ class TestReportSnapshot:
         assert {"section": "sleep", "reason": "not_found"} in result["unavailable"]
         assert len(result["sections"]["hrv"]) == 1  # other sections still populated
 
-    def test_fatal_error_fails_whole_snapshot(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.mcp_tools.misc.get_sleep",
-            side_effect=GarminCliError(error="rate limited", error_code="RATE_LIMITED"),
-        )
-        # Sections fetch concurrently, so the other sections run even though
-        # the first one fails — they must be patched to keep the test offline.
-        mocker.patch("garmin_cli.mcp_tools.misc.get_hrv", return_value={"hrvSummaries": []})
-        mocker.patch("garmin_cli.mcp_tools.misc.get_training_readiness_range", return_value=[])
-        mocker.patch("garmin_cli.mcp_tools.misc.get_body_battery_range", return_value=[])
-        mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", return_value=[])
-        with pytest.raises(ToolError, match="rate limited"):
-            _call(self._server(), "report_snapshot", {"kind": "morning", "date": "2026-06-12"})
-
-    def test_fatal_error_in_later_section_fails_whole_snapshot(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("failing", "error", "error_code"),
+        [
+            ("mcp_tools.misc.get_sleep", "rate limited", "RATE_LIMITED"),
+            ("services.schedule_writes.get_calendar_range", "upstream broke", "SERVER_ERROR"),
+        ],
+        ids=["first-section", "last-section"],
+    )
+    def test_fatal_error_fails_whole_snapshot(
+        self, mocker: Any, failing: str, error: str, error_code: str
+    ) -> None:
         """A non-recoverable error must fail the snapshot even when it comes
         from the last section and every earlier section succeeded."""
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
+        # Sections fetch concurrently, so the other sections run even though
+        # the first one fails — they must be patched to keep the test offline.
         mocker.patch("garmin_cli.mcp_tools.misc.get_sleep", return_value=[])
         mocker.patch("garmin_cli.mcp_tools.misc.get_hrv", return_value={"hrvSummaries": []})
         mocker.patch("garmin_cli.mcp_tools.misc.get_training_readiness_range", return_value=[])
         mocker.patch("garmin_cli.mcp_tools.misc.get_body_battery_range", return_value=[])
+        mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", return_value=[])
         mocker.patch(
-            "garmin_cli.services.schedule_writes.get_calendar_range",
-            side_effect=GarminCliError(error="upstream broke", error_code="SERVER_ERROR"),
+            f"garmin_cli.{failing}",
+            side_effect=GarminCliError(error=error, error_code=error_code),
         )
-        with pytest.raises(ToolError, match="upstream broke"):
+        with pytest.raises(ToolError, match=error):
             _call(self._server(), "report_snapshot", {"kind": "morning", "date": "2026-06-12"})
 
     def test_sections_keep_spec_order_despite_completion_order(

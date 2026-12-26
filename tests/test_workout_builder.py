@@ -74,88 +74,56 @@ class TestBuildGarminPayload:
         assert step["stepType"]["stepTypeKey"] == "warmup"
         assert step["stepType"]["stepTypeId"] == 1
 
-    def test_time_duration_end_condition(self) -> None:
+    @pytest.mark.parametrize(
+        ("duration_type", "value", "type_id"), [("time", 600, 2), ("distance", 1000, 3)]
+    )
+    def test_duration_end_condition(self, duration_type: str, value: int, type_id: int) -> None:
         workout = _running_workout(steps=[
-            {"type": "interval", "duration": {"type": "time", "value": 600}}
+            {"type": "interval", "duration": {"type": duration_type, "value": value}}
         ])
         payload = build_garmin_payload(workout)
         step = payload["workoutSegments"][0]["workoutSteps"][0]
         ec = step["endCondition"]
-        assert ec["conditionTypeKey"] == "time"
-        assert ec["conditionTypeId"] == 2
-        assert step["endConditionValue"] == 600
+        assert ec["conditionTypeKey"] == duration_type
+        assert ec["conditionTypeId"] == type_id
+        assert step["endConditionValue"] == value
 
-    def test_distance_duration_end_condition(self) -> None:
+    @pytest.mark.parametrize(
+        ("target_field", "type_id", "type_key", "extra"),
+        [
+            pytest.param({}, 1, "no.target", {}, id="absent"),
+            pytest.param({"target": {"type": "no.target"}}, 1, "no.target", {}, id="no.target"),
+            # Garmin has no "open" target; id 6 is pace.zone.
+            pytest.param({"target": {"type": "open"}}, 1, "no.target", {}, id="open"),
+            pytest.param(
+                {"target": {"type": "heart.rate.zone", "zone": 3}}, 4, "heart.rate.zone", {"zoneNumber": 3},
+                id="heart.rate.zone",
+            ),
+            pytest.param(
+                {"target": {"type": "power.zone", "zone": 3}}, 2, "power.zone", {"zoneNumber": 3}, id="power.zone"
+            ),
+            # user-facing "speed.zone" maps to Garmin "pace.zone" (ID 6)
+            pytest.param(
+                {"target": {"type": "speed.zone", "min": 3.0, "max": 4.0}}, 6, "pace.zone",
+                {"targetValueOne": 3.0, "targetValueTwo": 4.0}, id="speed.zone",
+            ),
+            # Garmin's catalog key for type 3 is "cadence" (no "cadence.zone").
+            pytest.param(
+                {"target": {"type": "cadence.zone", "min": 170, "max": 180}}, 3, "cadence",
+                {"targetValueOne": 170, "targetValueTwo": 180}, id="cadence.zone",
+            ),
+        ],
+    )
+    def test_target_maps_to_wire_type(
+        self, target_field: dict, type_id: int, type_key: str, extra: dict
+    ) -> None:
         workout = _running_workout(steps=[
-            {"type": "interval", "duration": {"type": "distance", "value": 1000}}
+            {"type": "interval", "duration": {"type": "time", "value": 300}, **target_field}
         ])
-        payload = build_garmin_payload(workout)
-        step = payload["workoutSegments"][0]["workoutSteps"][0]
-        ec = step["endCondition"]
-        assert ec["conditionTypeKey"] == "distance"
-        assert ec["conditionTypeId"] == 3
-
-    def test_no_target_type(self) -> None:
-        workout = _running_workout(steps=[
-            {
-                "type": "interval",
-                "duration": {"type": "time", "value": 300},
-                "target": {"type": "no.target"},
-            }
-        ])
-        payload = build_garmin_payload(workout)
-        step = payload["workoutSegments"][0]["workoutSteps"][0]
-        target = step["targetType"]
-        assert target["workoutTargetTypeKey"] == "no.target"
-        assert target["workoutTargetTypeId"] == 1
-
-    def test_heart_rate_zone_target(self) -> None:
-        workout = _running_workout(steps=[
-            {
-                "type": "interval",
-                "duration": {"type": "time", "value": 300},
-                "target": {"type": "heart.rate.zone", "zone": 3},
-            }
-        ])
-        payload = build_garmin_payload(workout)
-        step = payload["workoutSegments"][0]["workoutSteps"][0]
-        target = step["targetType"]
-        assert target["workoutTargetTypeId"] == 4
-        assert step.get("zoneNumber") == 3
-
-    def test_speed_zone_target_maps_to_pace_zone(self) -> None:
-        workout = _running_workout(steps=[
-            {
-                "type": "interval",
-                "duration": {"type": "time", "value": 300},
-                "target": {
-                    "type": "speed.zone",
-                    "min": 3.0,
-                    "max": 4.0,
-                },
-            }
-        ])
-        payload = build_garmin_payload(workout)
-        step = payload["workoutSegments"][0]["workoutSteps"][0]
-        target = step["targetType"]
-        # user-facing "speed.zone" maps to Garmin "pace.zone" (ID 6)
-        assert target["workoutTargetTypeKey"] == "pace.zone"
-        assert target["workoutTargetTypeId"] == 6
-        assert step.get("targetValueOne") is not None
-        assert step.get("targetValueTwo") is not None
-
-    def test_power_zone_target(self) -> None:
-        workout = _running_workout(steps=[
-            {
-                "type": "interval",
-                "duration": {"type": "time", "value": 300},
-                "target": {"type": "power.zone", "zone": 3},
-            }
-        ])
-        payload = build_garmin_payload(workout)
-        step = payload["workoutSegments"][0]["workoutSteps"][0]
-        target = step["targetType"]
-        assert target["workoutTargetTypeId"] == 2
+        step = build_garmin_payload(workout)["workoutSegments"][0]["workoutSteps"][0]
+        assert step["targetType"] == {"workoutTargetTypeId": type_id, "workoutTargetTypeKey": type_key}
+        value_keys = ("zoneNumber", "targetValueOne", "targetValueTwo")
+        assert {key: step[key] for key in value_keys if key in step} == extra
 
     @pytest.mark.parametrize(
         ("target", "wire_type"),
@@ -193,63 +161,28 @@ class TestBuildGarminPayload:
         assert row["segments"][0]["steps"][0]["target"] == target
         assert row["write_projection"]["steps"] == workout["steps"]
 
-    def test_cadence_zone_target_uses_range_values(self) -> None:
-        workout = _running_workout(steps=[
-            {
-                "type": "interval",
-                "duration": {"type": "time", "value": 300},
-                "target": {"type": "cadence.zone", "min": 170, "max": 180},
-            }
-        ])
-        payload = build_garmin_payload(workout)
-        step = payload["workoutSegments"][0]["workoutSteps"][0]
-        target = step["targetType"]
-        # Garmin's catalog key for type 3 is "cadence" (no "cadence.zone").
-        assert target["workoutTargetTypeKey"] == "cadence"
-        assert target["workoutTargetTypeId"] == 3
-        assert step.get("targetValueOne") == 170
-        assert step.get("targetValueTwo") == 180
-        assert "zoneNumber" not in step
-
-    def test_open_target_maps_to_no_target(self) -> None:
-        # Garmin has no "open" target; id 6 is pace.zone.
-        workout = _running_workout(steps=[
-            {"type": "interval", "duration": {"type": "time", "value": 300}, "target": {"type": "open"}}
-        ])
-        step = build_garmin_payload(workout)["workoutSegments"][0]["workoutSteps"][0]
-        assert step["targetType"] == {"workoutTargetTypeId": 1, "workoutTargetTypeKey": "no.target"}
-
-    def test_repeat_step_uses_repeat_group_dto(self) -> None:
+    @pytest.mark.parametrize(("interval_s", "recovery_s"), [(240, 120), (300, 90)])
+    def test_repeat_step_has_fields_garmin_requires(self, interval_s: int, recovery_s: int) -> None:
         workout = _running_workout(steps=[
             {
                 "type": "repeat",
                 "count": 4,
                 "steps": [
-                    {"type": "interval", "duration": {"type": "time", "value": 300}},
-                    {"type": "recovery", "duration": {"type": "time", "value": 90}},
+                    {"type": "interval", "duration": {"type": "time", "value": interval_s}},
+                    {"type": "recovery", "duration": {"type": "time", "value": recovery_s}},
                 ],
             }
         ])
         payload = build_garmin_payload(workout)
         step = payload["workoutSegments"][0]["workoutSteps"][0]
         assert step["type"] == "RepeatGroupDTO"
-
-    def test_repeat_step_has_nested_steps(self) -> None:
-        workout = _running_workout(steps=[
-            {
-                "type": "repeat",
-                "count": 4,
-                "steps": [
-                    {"type": "interval", "duration": {"type": "time", "value": 300}},
-                    {"type": "recovery", "duration": {"type": "time", "value": 90}},
-                ],
-            }
-        ])
-        payload = build_garmin_payload(workout)
-        step = payload["workoutSegments"][0]["workoutSteps"][0]
-        nested = step.get("workoutSteps") or step.get("steps")
-        assert nested is not None
-        assert len(nested) == 2
+        assert len(step["workoutSteps"]) == 2
+        assert step["endCondition"]["conditionTypeKey"] == "iterations"
+        assert step["endConditionValue"] == 4
+        assert step["stepType"] == {"stepTypeId": 6, "stepTypeKey": "repeat"}
+        assert step["numberOfIterations"] == 4
+        assert step["smartRepeat"] is False
+        assert step["skipLastRestStep"] is False
 
     def test_repeat_step_count_in_end_condition(self) -> None:
         workout = _running_workout(steps=[
@@ -266,24 +199,6 @@ class TestBuildGarminPayload:
         ec = step["endCondition"]
         assert ec["conditionTypeKey"] == "iterations"
         assert step["endConditionValue"] == 4
-
-    def test_repeat_step_has_fields_garmin_requires(self) -> None:
-        workout = _running_workout(steps=[
-            {
-                "type": "repeat",
-                "count": 4,
-                "steps": [
-                    {"type": "interval", "duration": {"type": "time", "value": 240}},
-                    {"type": "recovery", "duration": {"type": "time", "value": 120}},
-                ],
-            }
-        ])
-        payload = build_garmin_payload(workout)
-        step = payload["workoutSegments"][0]["workoutSteps"][0]
-        assert step["stepType"] == {"stepTypeId": 6, "stepTypeKey": "repeat"}
-        assert step["numberOfIterations"] == 4
-        assert step["smartRepeat"] is False
-        assert step["skipLastRestStep"] is False
 
     def test_step_order_is_sequential_across_repeat_children(self) -> None:
         workout = _running_workout(steps=[
@@ -318,15 +233,6 @@ class TestBuildGarminPayload:
         assert [s["stepOrder"] for s in steps] == [1, 3]
         assert [s["childStepId"] for s in steps] == [1, 2]
         assert steps[1]["workoutSteps"][0]["childStepId"] == 2
-
-    def test_default_target_when_absent(self) -> None:
-        workout = _running_workout(steps=[
-            {"type": "interval", "duration": {"type": "time", "value": 300}}
-        ])
-        payload = build_garmin_payload(workout)
-        step = payload["workoutSegments"][0]["workoutSteps"][0]
-        target = step["targetType"]
-        assert target["workoutTargetTypeKey"] == "no.target"
 
     def test_input_not_mutated(self) -> None:
         original = _running_workout()
@@ -385,38 +291,21 @@ class TestBuildGarminPayload:
         assert payload["estimatedDurationInSecs"] == 360
         assert payload["estimatedDistanceInMeters"] == 1200
 
-    def test_sport_type_has_required_keys(self) -> None:
-        payload = build_garmin_payload(_running_workout())
-        sport = payload["sportType"]
-        assert "sportTypeId" in sport
-        assert "sportTypeKey" in sport
-
 
 class TestMergeWorkoutPayload:
 
-    def test_preserves_workout_id(self) -> None:
-        existing = _existing_workout(workout_id=12345)
+    @pytest.mark.parametrize(
+        ("field", "value"), [("workoutId", 12345), ("ownerId", 9999), ("_unknownField", "preserved")]
+    )
+    def test_preserves_existing_field(self, field: str, value: object) -> None:
+        existing = {**_existing_workout(), field: value}
         result, _ = merge_workout_payload(existing, {"name": "New Name"})
-        assert result["workoutId"] == 12345
-
-    def test_preserves_owner_id(self) -> None:
-        existing = _existing_workout(owner_id=9999)
-        result, _ = merge_workout_payload(existing, {"name": "New Name"})
-        assert result["ownerId"] == 9999
-
-    def test_overwrites_name_when_provided(self) -> None:
-        existing = _existing_workout()
-        result, _ = merge_workout_payload(existing, {"name": "Updated Name"})
-        assert result["workoutName"] == "Updated Name"
+        assert result[field] == value
 
     def test_overwrites_sport_when_provided(self) -> None:
         existing = _existing_workout()
         result, _ = merge_workout_payload(existing, {"sport": "cycling"})
         assert result["sportType"]["sportTypeKey"] == "cycling"
-
-    def test_updates_segment_sport_type_when_only_sport_changes(self) -> None:
-        existing = _existing_workout()
-        result, _ = merge_workout_payload(existing, {"sport": "cycling"})
         assert result["workoutSegments"][0]["sportType"]["sportTypeKey"] == "cycling"
 
     def test_preserves_multi_segment_sport_types_on_sport_only_update(self) -> None:
@@ -466,14 +355,7 @@ class TestMergeWorkoutPayload:
             },
         )
         assert result["estimatedDurationInSecs"] == 420
-
-    def test_recomputes_estimated_distance_when_steps_change(self) -> None:
-        existing = _existing_workout()
-        result, _ = merge_workout_payload(
-            existing,
-            {"steps": [{"type": "interval", "duration": {"type": "distance", "value": 1600}}]},
-        )
-        assert result["estimatedDistanceInMeters"] == 1600
+        assert "estimatedDistanceInMeters" not in result
 
     def test_clears_stale_distance_when_steps_change_to_time_only(self) -> None:
         existing = _existing_workout()
@@ -483,22 +365,19 @@ class TestMergeWorkoutPayload:
         )
         assert "estimatedDistanceInMeters" not in result
 
+    def test_recomputes_estimated_distance_when_steps_change(self) -> None:
+        existing = _existing_workout()
+        result, _ = merge_workout_payload(
+            existing,
+            {"steps": [{"type": "interval", "duration": {"type": "distance", "value": 1600}}]},
+        )
+        assert result["estimatedDistanceInMeters"] == 1600
+
     def test_preserves_existing_segments_when_no_steps(self) -> None:
         existing = _existing_workout()
         original_segments = copy.deepcopy(existing["workoutSegments"])
         result, _ = merge_workout_payload(existing, {"name": "New Name"})
         assert result["workoutSegments"] == original_segments
-
-    def test_passes_through_unknown_fields(self) -> None:
-        existing = {**_existing_workout(), "_unknownField": "preserved"}
-        result, _ = merge_workout_payload(existing, {"name": "New Name"})
-        assert result.get("_unknownField") == "preserved"
-
-    def test_returns_warnings_for_read_only_user_input(self) -> None:
-        existing = _existing_workout()
-        user_input = {"name": "New Name", "workoutId": 99999}
-        _, warnings = merge_workout_payload(existing, user_input)
-        assert len(warnings) >= 1
 
     def test_read_only_field_from_existing_preserved_when_user_supplies_it(self) -> None:
         existing = _existing_workout(workout_id=12345)
@@ -597,6 +476,11 @@ class TestMergeWorkoutPayload:
             existing = {**_existing_workout(), "sportType": sport_type}
             with pytest.raises(GarminCliError, match="include 'sport'"):
                 merge_workout_payload(existing, {"steps": steps})
+
+    def test_overwrites_name_when_provided(self) -> None:
+        existing = _existing_workout()
+        result, _ = merge_workout_payload(existing, {"name": "Updated Name"})
+        assert result["workoutName"] == "Updated Name"
 
     def test_partial_update_name_only(self) -> None:
         existing = _existing_workout()

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import socket
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 from unittest.mock import MagicMock
@@ -35,6 +36,51 @@ _SAMPLE_EXISTING: dict = {
 }
 
 
+@pytest.mark.parametrize(
+    ("write", "args", "status", "error_code"),
+    [
+        (create_workout, (_SAMPLE_PAYLOAD,), 400, "INVALID_INPUT"),
+        (create_workout, (_SAMPLE_PAYLOAD,), 401, "AUTH_FAILED"),
+        (update_workout, (99999, _SAMPLE_EXISTING), 404, "NOT_FOUND"),
+        (update_workout, (12345, _SAMPLE_EXISTING), 403, "AUTH_FAILED"),
+        (delete_workout, (99999,), 404, "NOT_FOUND"),
+        (schedule_workout, (99999, date(2026, 4, 1)), 404, "NOT_FOUND"),
+        (unschedule_workout, (99999,), 404, "NOT_FOUND"),
+    ],
+)
+def test_http_status_maps_to_error_code(
+    mocker: Any, write: Callable[..., Any], args: tuple[Any, ...], status: int, error_code: str
+) -> None:
+    mock_garth = MagicMock()
+    getattr(mock_garth, write.__name__).side_effect = _http_error(status)
+    mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
+
+    with pytest.raises(GarminCliError) as exc_info:
+        write(*args)
+    assert exc_info.value.error_code == error_code
+
+
+@pytest.mark.parametrize(
+    ("write", "args"),
+    [
+        (update_workout, ("not-a-number", _SAMPLE_EXISTING)),
+        (delete_workout, ("not-a-number",)),
+        (schedule_workout, ("not-a-number", date(2026, 4, 1))),
+        (unschedule_workout, ("not-a-number",)),
+    ],
+)
+def test_invalid_id_raises_invalid_input(
+    mocker: Any, write: Callable[..., Any], args: tuple[Any, ...]
+) -> None:
+    mock_garth = MagicMock()
+    mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
+
+    with pytest.raises(GarminCliError) as exc_info:
+        write(*args)
+    assert exc_info.value.error_code == "INVALID_INPUT"
+    getattr(mock_garth, write.__name__).assert_not_called()
+
+
 class TestCreateWorkout:
 
     def test_returns_created_workout_dict(self, mocker: Any) -> None:
@@ -46,24 +92,6 @@ class TestCreateWorkout:
         result = create_workout(_SAMPLE_PAYLOAD)
         assert isinstance(result, dict)
         assert result.get("workoutId") == 42
-
-    def test_400_raises_invalid_input(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.create_workout.side_effect = _http_error(400)
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            create_workout(_SAMPLE_PAYLOAD)
-        assert exc_info.value.error_code == "INVALID_INPUT"
-
-    def test_401_raises_auth_failed(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.create_workout.side_effect = _http_error(401)
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            create_workout(_SAMPLE_PAYLOAD)
-        assert exc_info.value.error_code == "AUTH_FAILED"
 
     def test_500_is_not_retried(self, mocker: Any) -> None:
         # A 5xx POST may still have created the workout; a retry could duplicate it.
@@ -100,33 +128,6 @@ class TestUpdateWorkout:
         mock_garth.update_workout.assert_called_once_with(12345, _SAMPLE_EXISTING)
         mock_garth.connectapi.assert_not_called()
 
-    def test_invalid_workout_id_raises_invalid_input(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            update_workout("not-a-number", _SAMPLE_EXISTING)
-        assert exc_info.value.error_code == "INVALID_INPUT"
-        mock_garth.update_workout.assert_not_called()
-
-    def test_404_raises_not_found(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.update_workout.side_effect = _http_error(404)
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            update_workout(99999, _SAMPLE_EXISTING)
-        assert exc_info.value.error_code == "NOT_FOUND"
-
-    def test_403_raises_auth_failed(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.update_workout.side_effect = _http_error(403)
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            update_workout(12345, _SAMPLE_EXISTING)
-        assert exc_info.value.error_code == "AUTH_FAILED"
-
 
 class TestDeleteWorkout:
 
@@ -135,33 +136,8 @@ class TestDeleteWorkout:
         mock_garth.delete_workout.return_value = None
         mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
-        delete_workout(12345)
+        assert delete_workout(12345) is None
         mock_garth.delete_workout.assert_called_once_with(12345)
-
-    def test_returns_none_on_success(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.delete_workout.return_value = None
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-
-        result = delete_workout(12345)
-        assert result is None
-
-    def test_invalid_workout_id_raises_invalid_input(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            delete_workout("not-a-number")
-        assert exc_info.value.error_code == "INVALID_INPUT"
-
-    def test_404_raises_not_found(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.delete_workout.side_effect = _http_error(404)
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            delete_workout(99999)
-        assert exc_info.value.error_code == "NOT_FOUND"
 
 
 class TestScheduleWorkout:
@@ -174,46 +150,10 @@ class TestScheduleWorkout:
         }
         mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
-        schedule_workout(12345, date(2026, 4, 1))
-        mock_garth.schedule_workout.assert_called_once_with(12345, date(2026, 4, 1))
-
-    def test_returns_schedule_dict(self, mocker: Any) -> None:
-        expected = {"workoutScheduleId": 555, "calendarDate": "2026-04-01"}
-        mock_garth = MagicMock()
-        mock_garth.schedule_workout.return_value = expected
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-
         result = schedule_workout(12345, date(2026, 4, 1))
+        mock_garth.schedule_workout.assert_called_once_with(12345, date(2026, 4, 1))
         assert isinstance(result, dict)
         assert result.get("workoutScheduleId") == 555
-
-    def test_503_is_not_retried(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.schedule_workout.side_effect = _http_error(503)
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-        mocker.patch("time.sleep")
-
-        with pytest.raises(GarminCliError) as exc_info:
-            schedule_workout(12345, date(2026, 4, 1))
-        assert exc_info.value.error_code == "SERVER_ERROR"
-        assert mock_garth.schedule_workout.call_count == 1
-
-    def test_invalid_workout_id_raises_invalid_input(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            schedule_workout("not-a-number", date(2026, 4, 1))
-        assert exc_info.value.error_code == "INVALID_INPUT"
-
-    def test_404_raises_not_found(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.schedule_workout.side_effect = _http_error(404)
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            schedule_workout(99999, date(2026, 4, 1))
-        assert exc_info.value.error_code == "NOT_FOUND"
 
     def test_invalid_date_does_not_crash(self, mocker: Any) -> None:
         """Passing a date object (not a string) should work without crashing."""
@@ -227,6 +167,17 @@ class TestScheduleWorkout:
         result = schedule_workout(12345, date(2026, 4, 1))
         assert result is not None
 
+    def test_503_is_not_retried(self, mocker: Any) -> None:
+        mock_garth = MagicMock()
+        mock_garth.schedule_workout.side_effect = _http_error(503)
+        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
+        mocker.patch("time.sleep")
+
+        with pytest.raises(GarminCliError) as exc_info:
+            schedule_workout(12345, date(2026, 4, 1))
+        assert exc_info.value.error_code == "SERVER_ERROR"
+        assert mock_garth.schedule_workout.call_count == 1
+
 
 class TestUnscheduleWorkout:
 
@@ -235,33 +186,8 @@ class TestUnscheduleWorkout:
         mock_garth.unschedule_workout.return_value = None
         mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
-        unschedule_workout(555)
-        mock_garth.unschedule_workout.assert_called_once_with(555)
-
-    def test_returns_none_on_success(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.unschedule_workout.return_value = None
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-
         assert unschedule_workout(555) is None
-
-    def test_invalid_schedule_id_raises_invalid_input(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            unschedule_workout("not-a-number")
-        assert exc_info.value.error_code == "INVALID_INPUT"
-        mock_garth.unschedule_workout.assert_not_called()
-
-    def test_404_raises_not_found(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.unschedule_workout.side_effect = _http_error(404)
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            unschedule_workout(99999)
-        assert exc_info.value.error_code == "NOT_FOUND"
+        mock_garth.unschedule_workout.assert_called_once_with(555)
 
     def test_404_on_retry_after_server_error_means_already_removed(self, mocker: Any) -> None:
         mock_garth = MagicMock()
@@ -272,10 +198,15 @@ class TestUnscheduleWorkout:
         assert unschedule_workout(99999) is None
         assert mock_garth.unschedule_workout.call_count == 2
 
-    def test_404_on_retry_after_dns_failure_is_still_not_found(self, mocker: Any) -> None:
-        # A DNS failure never reached Garmin, so the later 404 is a genuine miss.
+    @pytest.mark.parametrize(
+        "first_failure", [socket.gaierror("dns"), _http_error(429)], ids=["dns-failure", "rate-limit"]
+    )
+    def test_404_on_retry_after_unprocessed_attempt_is_still_not_found(
+        self, mocker: Any, first_failure: Exception
+    ) -> None:
+        # A DNS failure never reached Garmin and a 429 was not processed, so the later 404 is a genuine miss.
         mock_garth = MagicMock()
-        mock_garth.unschedule_workout.side_effect = [socket.gaierror("dns"), _http_error(404)]
+        mock_garth.unschedule_workout.side_effect = [first_failure, _http_error(404)]
         mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
         mocker.patch("time.sleep")
 
@@ -302,17 +233,6 @@ class TestUnscheduleWorkout:
         with pytest.raises(GarminCliError) as exc_info:
             unschedule_workout(99999)
         assert exc_info.value.may_have_landed is landed
-
-    def test_404_on_retry_after_rate_limit_is_still_not_found(self, mocker: Any) -> None:
-        # A 429 was not processed, so the later 404 is a genuine miss.
-        mock_garth = MagicMock()
-        mock_garth.unschedule_workout.side_effect = [_http_error(429), _http_error(404)]
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-        mocker.patch("time.sleep")
-
-        with pytest.raises(GarminCliError) as exc_info:
-            unschedule_workout(99999)
-        assert exc_info.value.error_code == "NOT_FOUND"
 
 
 class TestSendWorkoutToDevice:

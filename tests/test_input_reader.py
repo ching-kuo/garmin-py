@@ -41,23 +41,15 @@ def _patch_stdin(mocker: Any, payload: bytes, encoding: str = "utf-8") -> None:
 
 class TestReadWorkoutInput:
 
-    def test_reads_json_file(self, tmp_path: Any) -> None:
-        f = tmp_path / "workout.json"
-        f.write_text(_VALID_JSON)
-        result = read_workout_input(file_path=str(f))
-        assert result["name"] == "Morning Run"
-
-    def test_reads_yaml_file(self, tmp_path: Any) -> None:
-        f = tmp_path / "workout.yaml"
-        f.write_text(_VALID_YAML)
-        result = read_workout_input(file_path=str(f))
-        assert result["name"] == "Morning Run"
-
-    def test_detects_yaml_by_yml_extension(self, tmp_path: Any) -> None:
-        f = tmp_path / "workout.yml"
-        f.write_text(_VALID_YAML)
-        result = read_workout_input(file_path=str(f))
-        assert result["sport"] == "running"
+    @pytest.mark.parametrize(
+        ("extension", "text"),
+        [("json", _VALID_JSON), ("yaml", _VALID_YAML), ("yml", _VALID_YAML)],
+        ids=["json", "yaml", "yml"],
+    )
+    def test_reads_file_by_extension(self, tmp_path: Any, extension: str, text: str) -> None:
+        f = tmp_path / f"workout.{extension}"
+        f.write_text(text)
+        assert read_workout_input(file_path=str(f)) == _VALID_WORKOUT
 
     def test_input_format_overrides_extension(self, tmp_path: Any) -> None:
         # .json extension but content is YAML with format override
@@ -66,27 +58,32 @@ class TestReadWorkoutInput:
         result = read_workout_input(file_path=str(f), input_format="yaml")
         assert result["name"] == "Morning Run"
 
-    def test_stdin_defaults_to_json(self, mocker: Any) -> None:
-        _patch_stdin(mocker, _VALID_JSON.encode("utf-8"))
-        result = read_workout_input(use_stdin=True)
-        assert result["name"] == "Morning Run"
+    @pytest.mark.parametrize(
+        ("kwargs", "text"),
+        [({}, _VALID_JSON), ({"input_format": "yaml"}, _VALID_YAML)],
+        ids=["json_by_default", "yaml_with_format_flag"],
+    )
+    def test_reads_stdin(self, mocker: Any, kwargs: dict[str, str], text: str) -> None:
+        _patch_stdin(mocker, text.encode("utf-8"))
+        result = read_workout_input(use_stdin=True, **kwargs)
+        assert isinstance(result, dict)
+        assert result == _VALID_WORKOUT
 
-    def test_stdin_yaml_with_format_flag(self, mocker: Any) -> None:
-        _patch_stdin(mocker, _VALID_YAML.encode("utf-8"))
-        result = read_workout_input(use_stdin=True, input_format="yaml")
-        assert result["sport"] == "running"
-
-    def test_invalid_json_raises_garmin_cli_error(self, tmp_path: Any) -> None:
-        f = tmp_path / "bad.json"
-        f.write_text("{ not valid json }")
-        with pytest.raises(GarminCliError):
+    @pytest.mark.parametrize(
+        ("filename", "payload"),
+        [
+            ("bad.json", b"{ not valid json }"),
+            ("bad.yaml", b":\n  : :\n  invalid: yaml: content\n  ]"),
+            ("bad.json", b'{"name": "\xff"}'),
+        ],
+        ids=["invalid_json", "invalid_yaml", "invalid_utf8"],
+    )
+    def test_malformed_file_raises_invalid_input(self, tmp_path: Any, filename: str, payload: bytes) -> None:
+        f = tmp_path / filename
+        f.write_bytes(payload)
+        with pytest.raises(GarminCliError) as exc:
             read_workout_input(file_path=str(f))
-
-    def test_invalid_yaml_raises_garmin_cli_error(self, tmp_path: Any) -> None:
-        f = tmp_path / "bad.yaml"
-        f.write_text(":\n  : :\n  invalid: yaml: content\n  ]")
-        with pytest.raises(GarminCliError):
-            read_workout_input(file_path=str(f))
+        assert exc.value.error_code == "INVALID_INPUT"
 
     def test_missing_file_raises_garmin_cli_error(self) -> None:
         with pytest.raises(GarminCliError):
@@ -118,13 +115,6 @@ class TestReadWorkoutInput:
         _patch_stdin(mocker, payload)
         assert read_workout_input(use_stdin=True) == _VALID_WORKOUT
 
-    def test_file_invalid_utf8_raises_invalid_input(self, tmp_path: Any) -> None:
-        f = tmp_path / "bad.json"
-        f.write_bytes(b'{"name": "\xff"}')
-        with pytest.raises(GarminCliError) as exc:
-            read_workout_input(file_path=str(f))
-        assert exc.value.error_code == "INVALID_INPUT"
-
     def test_closed_stdin_raises_invalid_input(self, mocker: Any) -> None:
         mocker.patch.object(sys, "stdin", None)
         with pytest.raises(GarminCliError) as exc:
@@ -136,11 +126,6 @@ class TestReadWorkoutInput:
         with pytest.raises(GarminCliError) as exc:
             read_workout_input(use_stdin=True)
         assert exc.value.error_code == "INVALID_INPUT"
-
-    def test_file_path_none_stdin_true_reads_stdin(self, mocker: Any) -> None:
-        _patch_stdin(mocker, _VALID_JSON.encode("utf-8"))
-        result = read_workout_input(file_path=None, use_stdin=True)
-        assert isinstance(result, dict)
 
     def test_uses_safe_load_not_load(self, tmp_path: Any, mocker: Any) -> None:
         f = tmp_path / "workout.yaml"

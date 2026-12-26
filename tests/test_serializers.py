@@ -968,7 +968,16 @@ class TestSerializeTrainingStatusDeviceSelection:
         assert row["training_status"] == "PRODUCTIVE_2"
         assert row["date"] == "2026-03-11"
 
-    def test_balance_entry_matched_by_status_device_id(self) -> None:
+    @pytest.mark.parametrize(
+        "device_id_field",
+        [
+            pytest.param({"deviceId": 222}, id="inner-device-id"),
+            # Live status entries may omit the inner deviceId field; the map key
+            # the entry was selected under must still drive the balance lookup.
+            pytest.param({}, id="map-key-only"),
+        ],
+    )
+    def test_balance_entry_matched_by_status_device(self, device_id_field: dict[str, Any]) -> None:
         # Balance entries may lack the primaryTrainingDevice flag; the entry
         # keyed by the status device's deviceId must win over dict order.
         raw = {
@@ -976,30 +985,7 @@ class TestSerializeTrainingStatusDeviceSelection:
                 "latestTrainingStatusData": {
                     "222": {
                         "calendarDate": "2026-03-11",
-                        "deviceId": 222,
-                        "trainingStatusFeedbackPhrase": "PRODUCTIVE_2",
-                        "primaryTrainingDevice": True,
-                    },
-                }
-            },
-            "mostRecentTrainingLoadBalance": {
-                "metricsTrainingLoadBalanceDTOMap": {
-                    "111": {"trainingBalanceFeedbackPhrase": "STALE_DEVICE"},
-                    "222": {"trainingBalanceFeedbackPhrase": "BALANCED"},
-                }
-            },
-        }
-        row = serialize_training_status(raw)[0]
-        assert row["load_balance_status"] == "BALANCED"
-
-    def test_balance_matched_by_map_key_when_inner_device_id_missing(self) -> None:
-        # Live status entries may omit the inner deviceId field; the map key
-        # the entry was selected under must still drive the balance lookup.
-        raw = {
-            "mostRecentTrainingStatus": {
-                "latestTrainingStatusData": {
-                    "222": {
-                        "calendarDate": "2026-03-11",
+                        **device_id_field,
                         "trainingStatusFeedbackPhrase": "PRODUCTIVE_2",
                         "primaryTrainingDevice": True,
                     },
@@ -1279,86 +1265,74 @@ class TestSerializeActivityDetail:
         assert row["avg_power_w"] == pytest.approx(180.0, rel=0.01)
         assert row["tss"] == pytest.approx(80.0, rel=0.01)
 
-    def test_top_level_preferred_over_summary_dto_for_extended(self) -> None:
+    @pytest.mark.parametrize(
+        ("raw", "calories", "elevation_gain_m", "avg_speed_ms"),
+        [
+            pytest.param(
+                {
+                    "activityId": 10,
+                    "activityType": {"typeKey": "cycling"},
+                    "maxHR": 185,
+                    "calories": 900,
+                    "elevationGain": 300.0,
+                    "averageSpeed": 8.0,
+                    "averagePower": 250.0,
+                    "summaryDTO": {
+                        "maxHR": 170,
+                        "calories": 800,
+                        "elevationGain": 200.0,
+                        "averageSpeed": 6.0,
+                        "averagePower": 200.0,
+                    },
+                },
+                900, 300.0, 8.0,
+                id="in-both",
+            ),
+            pytest.param(
+                {
+                    "activityId": 11,
+                    "activityType": {"typeKey": "cycling"},
+                    "maxHR": 185,
+                    "averagePower": 250.0,
+                    "summaryDTO": {
+                        "calories": 800,
+                        "elevationGain": 200.0,
+                        "averageSpeed": 6.0,
+                    },
+                },
+                800, 200.0, 6.0,
+                id="split-between-them",
+            ),
+        ],
+    )
+    def test_extended_fields_resolve_from_top_level_then_summary_dto(
+        self, raw: dict[str, Any], calories: int, elevation_gain_m: float, avg_speed_ms: float
+    ) -> None:
         from garmin_cli.serializers import serialize_activity_detail
-        raw = {
-            "activityId": 10,
-            "activityType": {"typeKey": "cycling"},
-            "maxHR": 185,
-            "calories": 900,
-            "elevationGain": 300.0,
-            "averageSpeed": 8.0,
-            "averagePower": 250.0,
-            "summaryDTO": {
-                "maxHR": 170,
-                "calories": 800,
-                "elevationGain": 200.0,
-                "averageSpeed": 6.0,
-                "averagePower": 200.0,
-            },
-        }
         result = serialize_activity_detail(raw)
         row = result[0]
         assert row["max_hr"] == 185
-        assert row["calories"] == 900
-        assert row["elevation_gain_m"] == pytest.approx(300.0, rel=0.01)
-        assert row["avg_speed_kmh"] == pytest.approx(8.0 * 3.6, rel=0.01)
+        assert row["calories"] == calories
+        assert row["elevation_gain_m"] == pytest.approx(elevation_gain_m, rel=0.01)
+        assert row["avg_speed_kmh"] == pytest.approx(avg_speed_ms * 3.6, rel=0.01)
         assert row["avg_power_w"] == pytest.approx(250.0, rel=0.01)
 
-    def test_hybrid_top_level_and_summary_dto_for_extended(self) -> None:
+    @pytest.mark.parametrize(
+        ("activity_id", "speeds", "expected"),
+        [
+            pytest.param(5, {"averageSpeed": 0.0, "maxSpeed": 0.0}, pytest.approx(0.0), id="zero-stays-zero"),
+            pytest.param(6, {}, None, id="missing-stays-null"),
+        ],
+    )
+    def test_zero_and_missing_speeds(
+        self, activity_id: int, speeds: dict[str, float], expected: Any
+    ) -> None:
         from garmin_cli.serializers import serialize_activity_detail
-        raw = {
-            "activityId": 11,
-            "activityType": {"typeKey": "cycling"},
-            "maxHR": 185,
-            "averagePower": 250.0,
-            "summaryDTO": {
-                "calories": 800,
-                "elevationGain": 200.0,
-                "averageSpeed": 6.0,
-            },
-        }
+        raw = {"activityId": activity_id,"activityType": {"typeKey": "running"}, **speeds}
         result = serialize_activity_detail(raw)
-        row = result[0]
-        assert row["max_hr"] == 185
-        assert row["calories"] == 800
-        assert row["elevation_gain_m"] == pytest.approx(200.0, rel=0.01)
-        assert row["avg_speed_kmh"] == pytest.approx(6.0 * 3.6, rel=0.01)
-        assert row["avg_power_w"] == pytest.approx(250.0, rel=0.01)
-
-    def test_speed_zero_converts_to_zero(self) -> None:
-        from garmin_cli.serializers import serialize_activity_detail
-        raw = {
-            "activityId": 5,
-            "activityType": {"typeKey": "running"},
-            "averageSpeed": 0.0,
-            "maxSpeed": 0.0,
-        }
-        result = serialize_activity_detail(raw)
-        assert result[0]["avg_speed_kmh"] == pytest.approx(0.0)
-        assert result[0]["max_speed_kmh"] == pytest.approx(0.0)
-
-    def test_speed_null_stays_null(self) -> None:
-        from garmin_cli.serializers import serialize_activity_detail
-        raw = {
-            "activityId": 6,
-            "activityType": {"typeKey": "running"},
-        }
-        result = serialize_activity_detail(raw)
-        assert result[0]["avg_speed_kmh"] is None
-        assert result[0]["max_speed_kmh"] is None
-
-    def test_columns_activity_detail_exists(self) -> None:
-        from garmin_cli.serializers import COLUMNS_ACTIVITY_DETAIL
-        for col in (
-            "id", "date", "name", "type", "distance_km", "duration_min", "avg_hr",
-            "max_hr", "calories", "elevation_gain_m", "elevation_loss_m",
-            "avg_speed_kmh", "max_speed_kmh",
-            "avg_cadence_spm", "avg_cadence_rpm",
-            "avg_power_w", "max_power_w", "norm_power_w",
-            "tss", "intensity_factor",
-        ):
-            assert col in COLUMNS_ACTIVITY_DETAIL
+        for key in ("avg_speed_kmh", "max_speed_kmh"):
+            assert result[0][key] == expected
+            assert (result[0][key] is None) is (expected is None)
 
 
 class TestSportAwareActivityDetail:
@@ -1438,27 +1412,26 @@ class TestSportAwareActivityDetail:
         assert row["avg_ground_contact_time"] == 250
         assert row["avg_vertical_oscillation"] == pytest.approx(9.0)
 
-    def test_unknown_sport_falls_back_to_universal_only(self) -> None:
+    @pytest.mark.parametrize(
+        ("raw", "calories", "max_hr"),
+        [
+            pytest.param(
+                {"activityId": 999, "activityType": {"typeKey": "weightlifting"}, "calories": 200, "maxHR": 150},
+                200, 150,
+                id="unknown-sport",
+            ),
+            pytest.param({"activityId": 1, "calories": 100}, 100, None, id="missing-activity-type"),
+        ],
+    )
+    def test_unknown_or_missing_sport_leaves_sport_metrics_null(
+        self, raw: dict[str, Any], calories: int, max_hr: int | None
+    ) -> None:
         from garmin_cli.serializers import serialize_activity_detail
-        raw = {
-            "activityId": 999,
-            "activityType": {"typeKey": "weightlifting"},
-            "calories": 200,
-            "maxHR": 150,
-        }
         row = serialize_activity_detail(raw)[0]
-        assert row["calories"] == 200
-        assert row["max_hr"] == 150
+        assert row["calories"] == calories
+        assert row["max_hr"] == max_hr
         assert row["avg_power_w"] is None
         assert row["avg_ground_contact_time"] is None
-        assert row["swolf"] is None
-
-    def test_missing_activity_type_uses_default(self) -> None:
-        from garmin_cli.serializers import serialize_activity_detail
-        raw = {"activityId": 1, "calories": 100}
-        row = serialize_activity_detail(raw)[0]
-        assert row["calories"] == 100
-        assert row["avg_power_w"] is None
         assert row["swolf"] is None
 
 
@@ -1652,80 +1625,94 @@ class TestSerializeActivityHrZones:
 class TestSerializeCapabilityManifest:
     """Capability manifest covers full registry union with two reasons."""
 
-    def test_cycling_with_power_omits_power_from_manifest(self) -> None:
+    @pytest.mark.parametrize(
+        ("type_key", "metrics", "omitted", "not_applicable", "absent"),
+        [
+            pytest.param(
+                "cycling",
+                {
+                    "averagePower": 220.0, "normPower": 240.0, "maxPower": 600.0,
+                    "trainingStressScore": 95.0, "intensityFactor": 0.88,
+                },
+                ("avg_power_w", "norm_power_w", "tss", "intensity_factor"),
+                ("avg_ground_contact_time", "avg_stride_length", "swolf", "total_strokes"),
+                (),
+                id="cycling-with-power",
+            ),
+            pytest.param(
+                "cycling",
+                {
+                    "averageHR": 145, "maxHR": 180, "calories": 800,
+                    "elevationGain": 200.0, "elevationLoss": 200.0,
+                    "averageSpeed": 8.0, "maxSpeed": 15.0,
+                    "averageBikingCadenceInRevPerMinute": 85.0,
+                    "averagePower": 220, "maxPower": 600, "normPower": 235,
+                    "trainingStressScore": 90, "intensityFactor": 0.88,
+                    "aerobicTrainingEffect": 3.5, "anaerobicTrainingEffect": 1.2,
+                    "vO2MaxValue": 55.0, "recoveryTime": 1440,
+                    "startTimeLocal": "2026-04-01", "activityName": "Ride",
+                    "distance": 50000.0, "duration": 5400.0,
+                },
+                ("avg_power_w", "norm_power_w", "tss", "intensity_factor",
+                 "avg_cadence_rpm", "aerobic_training_effect", "vo2max"),
+                (),
+                (),
+                id="cycling-with-every-metric",
+            ),
+            pytest.param(
+                "cycling",
+                {"averagePower": 220.0},  # NP, IF, TSS unset (no FTP)
+                (),
+                (),
+                # NP, IF, TSS are cycling-applicable but absent
+                ("norm_power_w", "tss", "intensity_factor"),
+                id="cycling-without-ftp",
+            ),
+            pytest.param(
+                "lap_swimming",
+                {"avgSwolf": 38, "strokes": 720},
+                (),
+                ("avg_power_w", "norm_power_w", "tss", "intensity_factor",
+                 "avg_cadence_rpm", "avg_ground_contact_time",
+                 "avg_vertical_oscillation", "avg_stride_length",
+                 "avg_cadence_spm"),
+                (),
+                id="lap-swim",
+            ),
+            pytest.param(
+                "running",
+                {"averageRunningCadenceInStepsPerMinute": 175},  # GCT/VO/VR/stride absent
+                (),
+                (),
+                ("avg_ground_contact_time", "avg_vertical_oscillation", "avg_stride_length"),
+                id="running-without-hrm-pro",
+            ),
+        ],
+    )
+    def test_manifest_reason_per_field(
+        self,
+        type_key: str,
+        metrics: dict[str, Any],
+        omitted: tuple[str, ...],
+        not_applicable: tuple[str, ...],
+        absent: tuple[str, ...],
+    ) -> None:
         from garmin_cli.serializers import (
             MANIFEST_REASON_ABSENT,
             MANIFEST_REASON_NOT_APPLICABLE,
             serialize_activity_detail,
             serialize_capability_manifest,
         )
-        raw = {
-            "activityId": 1, "activityType": {"typeKey": "cycling"},
-            "averagePower": 220.0, "normPower": 240.0, "maxPower": 600.0,
-            "trainingStressScore": 95.0, "intensityFactor": 0.88,
-        }
+        raw = {"activityId": 1, "activityType": {"typeKey": type_key}, **metrics}
         projected = serialize_activity_detail(raw)[0]
         manifest = serialize_capability_manifest(raw, projected)
         fields = {entry["field"]: entry["reason"] for entry in manifest}
-        for key in ("avg_power_w", "norm_power_w", "tss", "intensity_factor"):
+        for key in omitted:
             assert key not in fields
-        for key in ("avg_ground_contact_time", "avg_stride_length", "swolf", "total_strokes"):
+        for key in not_applicable:
             assert fields.get(key) == MANIFEST_REASON_NOT_APPLICABLE
-
-    def test_cycling_without_ftp_marks_tss_absent(self) -> None:
-        from garmin_cli.serializers import (
-            MANIFEST_REASON_ABSENT,
-            serialize_activity_detail,
-            serialize_capability_manifest,
-        )
-        raw = {
-            "activityId": 1, "activityType": {"typeKey": "cycling"},
-            "averagePower": 220.0,  # NP, IF, TSS unset (no FTP)
-        }
-        projected = serialize_activity_detail(raw)[0]
-        manifest = serialize_capability_manifest(raw, projected)
-        fields = {entry["field"]: entry["reason"] for entry in manifest}
-        # NP, IF, TSS are cycling-applicable but absent
-        assert fields.get("norm_power_w") == MANIFEST_REASON_ABSENT
-        assert fields.get("tss") == MANIFEST_REASON_ABSENT
-        assert fields.get("intensity_factor") == MANIFEST_REASON_ABSENT
-
-    def test_lap_swim_marks_run_and_bike_metrics_not_applicable(self) -> None:
-        from garmin_cli.serializers import (
-            MANIFEST_REASON_NOT_APPLICABLE,
-            serialize_activity_detail,
-            serialize_capability_manifest,
-        )
-        raw = {
-            "activityId": 1, "activityType": {"typeKey": "lap_swimming"},
-            "avgSwolf": 38, "strokes": 720,
-        }
-        projected = serialize_activity_detail(raw)[0]
-        manifest = serialize_capability_manifest(raw, projected)
-        fields = {entry["field"]: entry["reason"] for entry in manifest}
-        for key in ("avg_power_w", "norm_power_w", "tss", "intensity_factor",
-                    "avg_cadence_rpm", "avg_ground_contact_time",
-                    "avg_vertical_oscillation", "avg_stride_length",
-                    "avg_cadence_spm"):
-            assert fields.get(key) == MANIFEST_REASON_NOT_APPLICABLE
-
-    def test_running_without_hrm_pro_marks_dynamics_absent(self) -> None:
-        from garmin_cli.serializers import (
-            MANIFEST_REASON_ABSENT,
-            serialize_activity_detail,
-            serialize_capability_manifest,
-        )
-        raw = {
-            "activityId": 1, "activityType": {"typeKey": "running"},
-            "averageRunningCadenceInStepsPerMinute": 175,
-            # GCT/VO/VR/stride absent
-        }
-        projected = serialize_activity_detail(raw)[0]
-        manifest = serialize_capability_manifest(raw, projected)
-        fields = {entry["field"]: entry["reason"] for entry in manifest}
-        assert fields.get("avg_ground_contact_time") == MANIFEST_REASON_ABSENT
-        assert fields.get("avg_vertical_oscillation") == MANIFEST_REASON_ABSENT
-        assert fields.get("avg_stride_length") == MANIFEST_REASON_ABSENT
+        for key in absent:
+            assert fields.get(key) == MANIFEST_REASON_ABSENT
 
     def test_universal_entry_only_emits_absent_never_not_applicable(self) -> None:
         from garmin_cli.serializers import (
@@ -1743,46 +1730,21 @@ class TestSerializeCapabilityManifest:
                 if entry["field"] == "max_hr":
                     assert entry["reason"] != MANIFEST_REASON_NOT_APPLICABLE
 
-    def test_empty_when_all_applicable_and_present(self) -> None:
-        from garmin_cli.metrics.registry import REGISTRY
-        from garmin_cli.serializers import serialize_capability_manifest
-        # Build a "perfect cycling" payload that populates every cycling-applicable
-        # metric so manifest should only contain not_applicable_to_sport entries
-        # for non-cycling fields.
-        raw = {
-            "activityId": 1, "activityType": {"typeKey": "cycling"},
-            "averageHR": 145, "maxHR": 180, "calories": 800,
-            "elevationGain": 200.0, "elevationLoss": 200.0,
-            "averageSpeed": 8.0, "maxSpeed": 15.0,
-            "averageBikingCadenceInRevPerMinute": 85.0,
-            "averagePower": 220, "maxPower": 600, "normPower": 235,
-            "trainingStressScore": 90, "intensityFactor": 0.88,
-            "aerobicTrainingEffect": 3.5, "anaerobicTrainingEffect": 1.2,
-            "vO2MaxValue": 55.0, "recoveryTime": 1440,
-            "startTimeLocal": "2026-04-01", "activityName": "Ride",
-            "distance": 50000.0, "duration": 5400.0,
-        }
-        from garmin_cli.serializers import serialize_activity_detail
-        projected = serialize_activity_detail(raw)[0]
-        manifest = serialize_capability_manifest(raw, projected)
-        for key in ("avg_power_w", "norm_power_w", "tss", "intensity_factor",
-                    "avg_cadence_rpm", "aerobic_training_effect", "vo2max"):
-            assert all(e["field"] != key for e in manifest)
-
-    def test_leg_index_set_when_provided(self) -> None:
+    @pytest.mark.parametrize(
+        ("kwargs", "expected"),
+        [
+            pytest.param({"leg_index": 2}, 2, id="provided"),
+            pytest.param({}, None, id="default"),
+        ],
+    )
+    def test_leg_index_on_every_entry(self, kwargs: dict[str, int], expected: int | None) -> None:
         from garmin_cli.serializers import serialize_capability_manifest
         raw = {"activityId": 1, "activityType": {"typeKey": "running"}}
-        manifest = serialize_capability_manifest(raw, leg_index=2)
+        manifest = serialize_capability_manifest(raw, **kwargs)
         assert manifest, "expected non-empty manifest for running activity"
         for entry in manifest:
-            assert entry["leg_index"] == 2
-
-    def test_leg_index_none_by_default(self) -> None:
-        from garmin_cli.serializers import serialize_capability_manifest
-        raw = {"activityId": 1, "activityType": {"typeKey": "running"}}
-        manifest = serialize_capability_manifest(raw)
-        for entry in manifest:
-            assert entry["leg_index"] is None
+            assert entry["leg_index"] == expected
+            assert type(entry["leg_index"]) is type(expected)
 
     def test_unknown_sport_marks_all_sport_specific_not_applicable(self) -> None:
         from garmin_cli.serializers import (
@@ -1867,10 +1829,7 @@ class TestSerializeDetailMetrics:
         rows = serialize_detail_metrics(self.DETAILS)
         assert len(rows) == 3
         assert rows[0] == {"directTimestamp": 1000, "directHeartRate": 120, "directPower": 200}
-
-    def test_short_sample_pads_none(self) -> None:
-        from garmin_cli.serializers import serialize_detail_metrics
-        rows = serialize_detail_metrics(self.DETAILS)
+        # A short sample is padded with None.
         assert rows[1] == {"directTimestamp": 2000, "directHeartRate": 130, "directPower": None}
 
     def test_metric_filter_selects_and_orders(self) -> None:

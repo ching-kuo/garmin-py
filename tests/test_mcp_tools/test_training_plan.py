@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -10,8 +11,17 @@ from tests.helpers import require_mcp
 
 require_mcp()
 
+from garmin_cli.exceptions import GarminCliError  # noqa: E402
 from garmin_cli.mcp_server import create_mcp_server  # noqa: E402
 from tests.test_mcp_tools.support import _call, _config  # noqa: E402
+
+
+def _source_row() -> dict[str, Any]:
+    return {"date": "2026-07-05", "workoutId": 10, "workoutScheduleId": 50}
+
+
+def _boom() -> GarminCliError:
+    return GarminCliError(error="boom", error_code="SERVER_ERROR")
 
 
 def _plan() -> dict:
@@ -30,8 +40,6 @@ def _annotations(server: Any, name: str) -> Any:
 def test_plan_tool_annotations() -> None:
     server = create_mcp_server(_config())
     assert _annotations(server, "training_plan_preview").read_only_hint is True
-    assert _annotations(server, "training_plan_apply").destructive_hint is True
-    assert _annotations(server, "training_plan_reschedule").destructive_hint is True
 
 
 def test_preview_is_read_only_and_returns_keep(mocker: Any) -> None:
@@ -58,8 +66,6 @@ def test_preview_is_read_only_and_returns_keep(mocker: Any) -> None:
 
 
 def test_preview_skips_projections_of_logged_activities_and_deleted_templates(mocker: Any) -> None:
-    from garmin_cli.exceptions import GarminCliError
-
     mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
     mocker.patch(
         "garmin_cli.services.schedule_writes.get_calendar_range",
@@ -166,36 +172,22 @@ def test_apply_cleans_returned_schedule_when_verification_fails(mocker: Any) -> 
 
 
 @pytest.mark.parametrize("code", ["SERVER_ERROR", "NETWORK_ERROR", "INTERNAL_ERROR"])
-@pytest.mark.parametrize("failing", ["create_workout", "schedule_workout"])
-def test_apply_failed_write_that_may_have_landed_is_unknown(
-    mocker: Any, failing: str, code: str
-) -> None:
-    from garmin_cli.exceptions import GarminCliError
-
+def test_apply_failed_create_that_may_have_landed_is_unknown(mocker: Any, code: str) -> None:
     mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
     mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", return_value=[])
-    mocker.patch(
-        "garmin_cli.services.plan_apply.create_workout", return_value={"workoutId": 10}
-    )
     mocker.patch(
         "garmin_cli.services.plan_apply.schedule_workout",
         return_value={"workoutScheduleId": 99},
     )
     mocker.patch(
-        f"garmin_cli.services.plan_apply.{failing}",
+        "garmin_cli.services.plan_apply.create_workout",
         side_effect=GarminCliError("upstream failed", code),
     )
     mocker.patch("garmin_cli.services.plan_apply.unschedule_workout")
     mocker.patch("garmin_cli.services.plan_apply.delete_workout")
-    plan = _plan()
-    plan["entries"][0] = {
-        "entry_id": "run-1",
-        "date": "2026-07-10",
-        "workout": {"name": "Easy", "sport": "running", "steps": [{"type": "warmup", "duration": {"type": "time", "value": 600}}]},
-    }
     server = create_mcp_server(_config())
 
-    result = _call(server, "training_plan_apply", {"plan": plan})
+    result = _call(server, "training_plan_apply", {"plan": _workout_plan()})
 
     assert result["complete"] is False, result
     assert result["outcome"] == "unknown"
@@ -212,29 +204,31 @@ def _workout_plan() -> dict:
 
 
 @pytest.mark.parametrize(
-    ("schedule_result", "schedule_error"),
+    ("schedule_result", "schedule_error", "message"),
     [
-        ({}, None),  # no schedule id returned and verification finds nothing
-        (None, "NETWORK_ERROR"),  # the schedule may have landed
+        ({}, None, ""),  # no schedule id returned and verification finds nothing
+        (None, "NETWORK_ERROR", "lost"),  # the schedule may have landed
+        (None, "NETWORK_ERROR", "upstream failed"),
+        (None, "SERVER_ERROR", "upstream failed"),
+        (None, "INTERNAL_ERROR", "upstream failed"),
     ],
 )
 def test_apply_keeps_template_whose_schedule_may_exist(
-    mocker: Any, schedule_result: Any, schedule_error: str | None
+    mocker: Any, schedule_result: Any, schedule_error: str | None, message: str
 ) -> None:
-    from garmin_cli.exceptions import GarminCliError
-
     mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
     mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", return_value=[])
     mocker.patch("garmin_cli.services.plan_apply.create_workout", return_value={"workoutId": 10})
     mocker.patch(
         "garmin_cli.services.plan_apply.schedule_workout",
         return_value=schedule_result,
-        side_effect=GarminCliError("lost", schedule_error) if schedule_error else None,
+        side_effect=GarminCliError(message, schedule_error) if schedule_error else None,
     )
     delete = mocker.patch("garmin_cli.services.plan_apply.delete_workout")
 
     result = _call(create_mcp_server(_config()), "training_plan_apply", {"plan": _workout_plan()})
 
+    assert result["complete"] is False, result
     assert result["outcome"] == "unknown"
     delete.assert_not_called()
 
@@ -254,8 +248,6 @@ def test_apply_local_payload_error_is_not_an_ambiguous_write(mocker: Any) -> Non
 
 
 def test_reschedule_failed_schedule_that_may_have_landed_is_unknown(mocker: Any) -> None:
-    from garmin_cli.exceptions import GarminCliError
-
     mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
     mocker.patch(
         "garmin_cli.services.schedule_writes.get_calendar_range",
@@ -279,8 +271,6 @@ def test_reschedule_failed_schedule_that_may_have_landed_is_unknown(mocker: Any)
 
 
 def test_apply_keeps_new_template_if_schedule_cleanup_fails(mocker: Any) -> None:
-    from garmin_cli.exceptions import GarminCliError
-
     mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
     mocker.patch(
         "garmin_cli.services.schedule_writes.get_calendar_range",
@@ -390,7 +380,8 @@ def test_apply_equivalent_inline_workout_is_a_no_op(mocker: Any) -> None:
     schedule.assert_not_called()
 
 
-def test_reschedule_existing_destination_removes_source(mocker: Any) -> None:
+@pytest.mark.parametrize("expected_date", ["2026-07-05", "20260705"])
+def test_reschedule_existing_destination_removes_source(mocker: Any, expected_date: str) -> None:
     mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
     mocker.patch(
         "garmin_cli.services.schedule_writes.get_calendar_range",
@@ -408,41 +399,49 @@ def test_reschedule_existing_destination_removes_source(mocker: Any) -> None:
         "training_plan_reschedule",
         {
             "schedule_id": 50,
-            "expected_date": "2026-07-05",
+            "expected_date": expected_date,
             "new_date": "2026-07-10",
         },
     )
 
-    assert result["outcome"] == "complete"
+    assert result["outcome"] == "complete", result
     schedule.assert_not_called()
     unschedule.assert_called_once_with(50)
 
 
 @pytest.mark.parametrize(
-    ("recheck", "outcome"),
+    # Factories: rows and exceptions are mutable, so each case builds its own.
+    ("make_failure", "make_recheck", "outcome", "code"),
     [
-        ([], "complete"),  # the failed unschedule landed: source gone
-        (RuntimeError("calendar unreadable"), "unknown"),
-        ([{"date": "2026-07-05", "workoutId": 10, "workoutScheduleId": 50}], "partial"),
+        # the failed unschedule landed: source gone
+        (_boom, lambda _source: [], "complete", "SERVER_ERROR"),
+        (_boom, lambda _source: RuntimeError("calendar unreadable"), "unknown", "SERVER_ERROR"),
+        (_boom, lambda _source: [_source_row()], "partial", "SERVER_ERROR"),
+        # not a Garmin error; both reads return the same row object
+        (lambda: RuntimeError("boom"), lambda source: [source], "partial", "INTERNAL_ERROR"),
     ],
+    ids=["landed", "recheck-unreadable", "source-still-there", "non-garmin-failure"],
 )
 def test_reschedule_existing_destination_rechecks_a_failed_unschedule(
-    mocker: Any, recheck: Any, outcome: str
+    mocker: Any,
+    make_failure: Callable[[], Exception],
+    make_recheck: Callable[[dict[str, Any]], Any],
+    outcome: str,
+    code: str,
 ) -> None:
-    from garmin_cli.exceptions import GarminCliError
-
+    source = _source_row()
     mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
     mocker.patch(
         "garmin_cli.services.schedule_writes.get_calendar_range",
         side_effect=[
-            [{"date": "2026-07-05", "workoutId": 10, "workoutScheduleId": 50}],
+            [source],
             [{"date": "2026-07-10", "workoutId": 10, "workoutScheduleId": 99}],
-            recheck,
+            make_recheck(source),
         ],
     )
     mocker.patch(
         "garmin_cli.services.plan_reschedule.unschedule_workout",
-        side_effect=GarminCliError(error="boom", error_code="SERVER_ERROR"),
+        side_effect=make_failure(),
     )
     server = create_mcp_server(_config())
 
@@ -454,33 +453,12 @@ def test_reschedule_existing_destination_rechecks_a_failed_unschedule(
 
     assert result["outcome"] == outcome
     assert result["complete"] is (outcome == "complete")
-    unschedule_op = {"action": "unschedule", "schedule_id": 50, "state": "failed", "error_code": "SERVER_ERROR"}
+    unschedule_op = {"action": "unschedule", "schedule_id": 50, "state": "failed", "error_code": code}
     if outcome == "complete":
         assert result["operations"] == [{"action": "move", "state": "verified", "schedule_id": 99}, unschedule_op]
     else:
         assert result["operations"] == [unschedule_op]
-        assert result["errors"] == [{"error_code": "SERVER_ERROR", "message": "Source unschedule did not complete."}]
-
-
-def test_reschedule_existing_destination_reports_a_non_garmin_unschedule_failure(mocker: Any) -> None:
-    source = {"date": "2026-07-05", "workoutId": 10, "workoutScheduleId": 50}
-    mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
-    mocker.patch(
-        "garmin_cli.services.schedule_writes.get_calendar_range",
-        side_effect=[[source], [{"date": "2026-07-10", "workoutId": 10, "workoutScheduleId": 99}], [source]],
-    )
-    mocker.patch("garmin_cli.services.plan_reschedule.unschedule_workout", side_effect=RuntimeError("boom"))
-
-    result = _call(
-        create_mcp_server(_config()),
-        "training_plan_reschedule",
-        {"schedule_id": 50, "expected_date": "2026-07-05", "new_date": "2026-07-10"},
-    )
-
-    assert result["outcome"] == "partial"
-    assert result["operations"] == [
-        {"action": "unschedule", "schedule_id": 50, "state": "failed", "error_code": "INTERNAL_ERROR"}
-    ]
+        assert result["errors"] == [{"error_code": code, "message": "Source unschedule did not complete."}]
 
 
 def test_reschedule_reports_non_garmin_failures_of_source_and_compensation_unschedules(mocker: Any) -> None:
@@ -509,29 +487,6 @@ def test_reschedule_reports_non_garmin_failures_of_source_and_compensation_unsch
     assert [call.args for call in unschedule.call_args_list] == [(50,), (99,)]
 
 
-def test_reschedule_unverified_destination_cleanup_failure_is_unknown(mocker: Any) -> None:
-    mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
-    mocker.patch(
-        "garmin_cli.services.schedule_writes.get_calendar_range",
-        side_effect=[[{"date": "2026-07-05", "workoutId": 10, "workoutScheduleId": 50}], [], [], []],
-    )
-    mocker.patch("garmin_cli.services.plan_reschedule.schedule_workout", return_value={"workoutScheduleId": 99})
-    mocker.patch("garmin_cli.services.plan_reschedule.unschedule_workout", side_effect=RuntimeError("boom"))
-
-    result = _call(
-        create_mcp_server(_config()),
-        "training_plan_reschedule",
-        {"schedule_id": 50, "expected_date": "2026-07-05", "new_date": "2026-07-10"},
-    )
-
-    assert result["outcome"] == "unknown"
-    assert result["operations"] == [
-        {"action": "schedule", "state": "unknown", "schedule_id": 99, "error_code": "INTERNAL_ERROR"}
-    ]
-    # The only failure is the cleanup's; verification read completely and found nothing.
-    assert result["errors"] == []
-
-
 @pytest.mark.parametrize(
     ("returned", "outcome", "operation"),
     [
@@ -542,8 +497,6 @@ def test_reschedule_unverified_destination_cleanup_failure_is_unknown(mocker: An
 def test_reschedule_failed_verification_read_keeps_the_source(
     mocker: Any, returned: dict, outcome: str, operation: dict
 ) -> None:
-    from garmin_cli.exceptions import GarminCliError
-
     mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
     mocker.patch(
         "garmin_cli.services.schedule_writes.get_calendar_range",
@@ -566,27 +519,6 @@ def test_reschedule_failed_verification_read_keeps_the_source(
     assert result["operations"] == [operation]
     assert result["errors"] == [{"error_code": "NETWORK_ERROR", "message": "New schedule could not be verified."}]
     assert 50 not in [call.args[0] for call in unschedule.call_args_list]
-
-
-def test_reschedule_accepts_a_compact_expected_date(mocker: Any) -> None:
-    mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
-    mocker.patch(
-        "garmin_cli.services.schedule_writes.get_calendar_range",
-        side_effect=[
-            [{"date": "2026-07-05", "workoutId": 10, "workoutScheduleId": 50}],
-            [{"date": "2026-07-10", "workoutId": 10, "workoutScheduleId": 99}],
-        ],
-    )
-    unschedule = mocker.patch("garmin_cli.services.plan_reschedule.unschedule_workout")
-
-    result = _call(
-        create_mcp_server(_config()),
-        "training_plan_reschedule",
-        {"schedule_id": 50, "expected_date": "20260705", "new_date": "2026-07-10"},
-    )
-
-    assert result["outcome"] == "complete", result
-    unschedule.assert_called_once_with(50)
 
 
 def test_reschedule_negative_id_gets_the_positive_integer_message() -> None:
@@ -626,7 +558,21 @@ def test_reschedule_ignores_a_logged_activity_on_the_destination(mocker: Any) ->
     unschedule.assert_called_once_with(50)
 
 
-def test_reschedule_cleans_unverified_destination(mocker: Any) -> None:
+@pytest.mark.parametrize(
+    ("cleanup_failure", "outcome", "operation"),
+    [
+        (None, "compensated", {"action": "schedule", "state": "compensated", "schedule_id": 99}),
+        (
+            RuntimeError("boom"),
+            "unknown",
+            {"action": "schedule", "state": "unknown", "schedule_id": 99, "error_code": "INTERNAL_ERROR"},
+        ),
+    ],
+    ids=["cleaned", "cleanup-fails"],
+)
+def test_reschedule_cleans_unverified_destination(
+    mocker: Any, cleanup_failure: Exception | None, outcome: str, operation: dict
+) -> None:
     mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
     mocker.patch(
         "garmin_cli.services.schedule_writes.get_calendar_range",
@@ -641,7 +587,9 @@ def test_reschedule_cleans_unverified_destination(mocker: Any) -> None:
         "garmin_cli.services.plan_reschedule.schedule_workout",
         return_value={"workoutScheduleId": 99},
     )
-    unschedule = mocker.patch("garmin_cli.services.plan_reschedule.unschedule_workout")
+    unschedule = mocker.patch(
+        "garmin_cli.services.plan_reschedule.unschedule_workout", side_effect=cleanup_failure
+    )
     server = create_mcp_server(_config())
 
     result = _call(
@@ -654,7 +602,9 @@ def test_reschedule_cleans_unverified_destination(mocker: Any) -> None:
         },
     )
 
-    assert result["outcome"] == "compensated"
+    assert result["outcome"] == outcome
+    assert result["operations"] == [operation]
+    # Any failure is the cleanup's; verification read completely and found nothing.
     assert result["errors"] == []
     unschedule.assert_called_once_with(99)
 

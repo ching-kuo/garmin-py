@@ -1,6 +1,7 @@
 """Tests for garmin_cli.endpoints.performance."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 from unittest.mock import MagicMock
@@ -37,15 +38,6 @@ class TestGetPersonalRecords:
         mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
 
         assert get_personal_records() == []
-
-    def test_http_404_raises_not_found_code(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.get_personal_records.side_effect = _http_error(404)
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            get_personal_records()
-        assert exc_info.value.error_code == "NOT_FOUND"
 
 
 class TestGetZoneTables:
@@ -117,88 +109,73 @@ class TestGetZoneTables:
         assert exc_info.value.error_code != "NOT_FOUND"
 
 
-class TestGetLactateThreshold:
+@pytest.mark.parametrize(
+    ("garth_method", "call"),
+    [
+        pytest.param("get_personal_records", get_personal_records, id="personal_records"),
+        pytest.param("connectapi", get_lactate_threshold, id="lactate_threshold"),
+        pytest.param("connectapi", lambda: get_ftp(sport="cycling"), id="ftp"),
+        pytest.param("connectapi", lambda: get_vo2max(date(2026, 3, 11)), id="vo2max"),
+    ],
+)
+def test_http_404_raises_not_found_code(mocker: Any, garth_method: str, call: Callable[[], Any]) -> None:
+    mock_garth = MagicMock()
+    getattr(mock_garth, garth_method).side_effect = _http_error(404)
+    mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
 
-    def test_uses_verified_latest_lactate_threshold_endpoint(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.return_value = {}
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
-
-        get_lactate_threshold()
-        call_str = str(mock_garth.connectapi.call_args)
-        assert "/biometric-service/biometric/latestLactateThreshold" in call_str
-
-    def test_http_404_raises_not_found_code(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.side_effect = _http_error(404)
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            get_lactate_threshold()
-        assert exc_info.value.error_code == "NOT_FOUND"
-
-    def test_http_500_raises_server_error_code(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.side_effect = [_http_error(500)] * 4
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
-        mocker.patch("time.sleep")
-
-        with pytest.raises(GarminCliError) as exc_info:
-            get_lactate_threshold()
-        assert exc_info.value.error_code == "SERVER_ERROR"
+    with pytest.raises(GarminCliError) as exc_info:
+        call()
+    assert exc_info.value.error_code == "NOT_FOUND"
 
 
-class TestGetFtp:
+@pytest.mark.parametrize(
+    "call",
+    [
+        pytest.param(get_lactate_threshold, id="lactate_threshold"),
+        pytest.param(lambda: get_vo2max(date(2026, 3, 11)), id="vo2max"),
+    ],
+)
+def test_http_500_raises_server_error_code(mocker: Any, call: Callable[[], Any]) -> None:
+    mock_garth = MagicMock()
+    mock_garth.connectapi.side_effect = [_http_error(500)] * 4
+    mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
+    mocker.patch("time.sleep")
 
-    def test_http_404_raises_not_found_code(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.side_effect = _http_error(404)
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
+    with pytest.raises(GarminCliError) as exc_info:
+        call()
+    assert exc_info.value.error_code == "SERVER_ERROR"
 
-        with pytest.raises(GarminCliError) as exc_info:
-            get_ftp(sport="cycling")
-        assert exc_info.value.error_code == "NOT_FOUND"
 
-    def test_uses_verified_power_to_weight_endpoint(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.return_value = {}
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
+@pytest.mark.parametrize(
+    ("call", "expected_parts"),
+    [
+        pytest.param(
+            get_lactate_threshold, ["/biometric-service/biometric/latestLactateThreshold"], id="lactate_threshold"
+        ),
+        pytest.param(
+            lambda: get_ftp(sport="cycling"),
+            ["/biometric-service/biometric/powerToWeight/latest/", "Cycling"],
+            id="ftp",
+        ),
+        pytest.param(
+            lambda: get_vo2max(date(2026, 3, 11)),
+            ["/metrics-service/metrics/maxmet/daily/2026-03-11/2026-03-11"],
+            id="vo2max",
+        ),
+    ],
+)
+def test_uses_verified_endpoint(mocker: Any, call: Callable[[], Any], expected_parts: list[str]) -> None:
+    mock_garth = MagicMock()
+    mock_garth.connectapi.return_value = {}
+    mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
 
-        get_ftp(sport="cycling")
-        call_str = str(mock_garth.connectapi.call_args)
-        assert "/biometric-service/biometric/powerToWeight/latest/" in call_str
-        assert "Cycling" in call_str
+    call()
+    call_str = str(mock_garth.connectapi.call_args)
+    for part in expected_parts:
+        assert part in call_str
 
 
 class TestGetVo2max:
-
-    def test_http_404_raises_not_found_code(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.side_effect = _http_error(404)
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            get_vo2max(date(2026, 3, 11))
-        assert exc_info.value.error_code == "NOT_FOUND"
-
-    def test_http_500_raises_server_error_code(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.side_effect = [_http_error(500)] * 4
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
-        mocker.patch("time.sleep")
-
-        with pytest.raises(GarminCliError) as exc_info:
-            get_vo2max(date(2026, 3, 11))
-        assert exc_info.value.error_code == "SERVER_ERROR"
-
-    def test_uses_verified_maxmet_daily_endpoint(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.return_value = {}
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
-
-        get_vo2max(date(2026, 3, 11))
-        call_str = str(mock_garth.connectapi.call_args)
-        assert "/metrics-service/metrics/maxmet/daily/2026-03-11/2026-03-11" in call_str
 
     def test_latest_queries_recent_range(self, mocker: Any) -> None:
         mock_request = mocker.patch(
@@ -301,43 +278,6 @@ class TestGetAllThresholds:
             },
         ]
 
-    def test_running_thresholds_are_merged_into_single_row(self, mocker: Any) -> None:
-        mocker.patch(
-            "garmin_cli.endpoints.performance.get_lactate_threshold",
-            return_value={
-                "sport": "running",
-                "lactateThresholdHeartRate": 171,
-                "lactateThresholdPace": 250,
-                "weight": 68.0,
-            },
-        )
-        mocker.patch(
-            "garmin_cli.endpoints.performance.get_ftp",
-            side_effect=[
-                {"sport": "cycling", "functionalThresholdPower": 260, "weight": 68.0},
-                {"sport": "running", "functionalThresholdPower": 310, "weight": 68.0},
-            ],
-        )
-
-        result = get_all_thresholds()
-
-        assert result["thresholds"] == [
-            {
-                "sport": "running",
-                "lactateThresholdHeartRate": 171,
-                "lactateThresholdPace": "4:10",
-                "functionalThresholdPower": 310,
-                "weight": 68.0,
-            },
-            {
-                "sport": "cycling",
-                "lactateThresholdHeartRate": None,
-                "lactateThresholdPace": None,
-                "functionalThresholdPower": 260,
-                "weight": 68.0,
-            },
-        ]
-
     def test_speed_based_lactate_threshold_is_normalized_to_pace(
         self, mocker: Any, sample_lactate_threshold_raw: Any
     ) -> None:
@@ -362,25 +302,56 @@ class TestGetAllThresholds:
             }
         ]
 
-    def test_unwraps_value_payload_and_formats_numeric_pace(
+    @pytest.mark.parametrize(
+        ("lactate", "heart_rate", "cycling_ftp", "running_ftp", "weight"),
+        [
+            pytest.param(
+                {
+                    "sport": "running",
+                    "lactateThresholdHeartRate": 171,
+                    "lactateThresholdPace": 250,
+                    "weight": 68.0,
+                },
+                171,
+                260,
+                310,
+                68.0,
+                id="flat_payload_with_weight",
+            ),
+            pytest.param(
+                {
+                    "value": {
+                        "sport": "running",
+                        "lactateThresholdHeartRate": 168,
+                        "lactateThresholdPace": 250,
+                    }
+                },
+                168,
+                280,
+                315,
+                75.0,
+                id="value_wrapped_payload",
+            ),
+        ],
+    )
+    def test_running_thresholds_are_merged_into_single_row(
         self,
         mocker: Any,
+        lactate: dict[str, Any],
+        heart_rate: int,
+        cycling_ftp: int,
+        running_ftp: int,
+        weight: float,
     ) -> None:
         mocker.patch(
             "garmin_cli.endpoints.performance.get_lactate_threshold",
-            return_value={
-                "value": {
-                    "sport": "running",
-                    "lactateThresholdHeartRate": 168,
-                    "lactateThresholdPace": 250,
-                }
-            },
+            return_value=lactate,
         )
         mocker.patch(
             "garmin_cli.endpoints.performance.get_ftp",
             side_effect=[
-                {"sport": "cycling", "functionalThresholdPower": 280, "weight": 75.0},
-                {"sport": "running", "functionalThresholdPower": 315, "weight": 75.0},
+                {"sport": "cycling", "functionalThresholdPower": cycling_ftp, "weight": weight},
+                {"sport": "running", "functionalThresholdPower": running_ftp, "weight": weight},
             ],
         )
 
@@ -389,16 +360,16 @@ class TestGetAllThresholds:
         assert result["thresholds"] == [
             {
                 "sport": "running",
-                "lactateThresholdHeartRate": 168,
+                "lactateThresholdHeartRate": heart_rate,
                 "lactateThresholdPace": "4:10",
-                "functionalThresholdPower": 315,
-                "weight": 75.0,
+                "functionalThresholdPower": running_ftp,
+                "weight": weight,
             },
             {
                 "sport": "cycling",
                 "lactateThresholdHeartRate": None,
                 "lactateThresholdPace": None,
-                "functionalThresholdPower": 280,
-                "weight": 75.0,
+                "functionalThresholdPower": cycling_ftp,
+                "weight": weight,
             },
         ]

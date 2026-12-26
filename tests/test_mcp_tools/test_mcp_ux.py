@@ -250,6 +250,14 @@ class TestReadOnlyMode:
         tools = _tools(create_mcp_server(_config()))
         destructive = {name for name, tool in tools.items() if tool.annotations.destructive_hint}
         assert destructive - {"submit_mfa_code"} == set(WRITE_TOOLS)
+        assert all(tools[name].annotations.destructive_hint is True for name in destructive)
+        # Named here, not read from the source, so removing a tool from WRITE_TOOLS fails.
+        assert set(WRITE_TOOLS) == {
+            "workout_create", "workout_update", "workout_delete", "workout_schedule",
+            "workout_unschedule", "workout_send_to_device", "activity_upload", "activity_delete",
+            "activity_rename", "activity_set_type", "activity_download", "training_plan_apply",
+            "training_plan_reschedule",
+        }
 
     def test_instructions_and_doctor_report_the_mode(self, mocker: Any) -> None:
         server = create_mcp_server(_config(), read_only=True)

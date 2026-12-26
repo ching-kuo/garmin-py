@@ -37,34 +37,32 @@ class TestProfileFor:
         assert profile is LAP_SWIM_PROFILE
         assert "swolf" in profile.standard_metrics
 
-    def test_trail_running_aliases_to_running(self) -> None:
-        assert profile_for("trail_running") is RUNNING_PROFILE
-
-    def test_treadmill_running_aliases_to_running(self) -> None:
-        assert profile_for("treadmill_running") is RUNNING_PROFILE
-
-    def test_indoor_cycling_aliases_to_cycling(self) -> None:
-        assert profile_for("indoor_cycling") is CYCLING_PROFILE
-
-    def test_road_biking_aliases_to_cycling(self) -> None:
-        assert profile_for("road_biking") is CYCLING_PROFILE
+    @pytest.mark.parametrize(
+        ("type_key", "profile"),
+        [
+            ("trail_running", RUNNING_PROFILE),
+            ("treadmill_running", RUNNING_PROFILE),
+            ("indoor_cycling", CYCLING_PROFILE),
+            ("road_biking", CYCLING_PROFILE),
+            ("multi_sport", MULTI_SPORT_PROFILE),
+            ("multisport", MULTI_SPORT_PROFILE),
+            ("unknown_sport", DEFAULT_PROFILE),
+            ("walking", DEFAULT_PROFILE),
+            (None, DEFAULT_PROFILE),
+        ],
+        ids=[
+            "trail_running", "treadmill_running", "indoor_cycling", "road_biking",
+            "multi_sport", "multisport", "unknown_sport", "walking", "none",
+        ],
+    )
+    def test_type_key_resolves_to_profile(self, type_key: str | None, profile: SportProfile) -> None:
+        assert profile_for(type_key) is profile
 
     def test_open_water_swimming_returns_ows_profile(self) -> None:
         profile = profile_for("open_water_swimming")
         assert profile is OPEN_WATER_SWIM_PROFILE
         assert "swolf" not in profile.standard_metrics
         assert "distance_per_stroke" not in profile.standard_metrics
-
-    def test_multi_sport_returns_multi_sport_profile(self) -> None:
-        assert profile_for("multi_sport") is MULTI_SPORT_PROFILE
-        assert profile_for("multisport") is MULTI_SPORT_PROFILE
-
-    def test_unknown_sport_returns_default_profile(self) -> None:
-        assert profile_for("unknown_sport") is DEFAULT_PROFILE
-        assert profile_for("walking") is DEFAULT_PROFILE
-
-    def test_none_sport_returns_default_profile(self) -> None:
-        assert profile_for(None) is DEFAULT_PROFILE
 
 
 class TestProfileComposition:
@@ -159,14 +157,17 @@ class TestUnionColumns:
 
 class TestColumnsForSport:
 
-    def test_cycling_columns_omit_running_dynamics(self) -> None:
-        cols = columns_for_sport("cycling")
-        for key in ("avg_ground_contact_time", "avg_stride_length"):
-            assert key not in cols
-
-    def test_running_columns_omit_cycling_power(self) -> None:
-        cols = columns_for_sport("running")
-        for key in ("avg_power_w", "norm_power_w", "tss"):
+    @pytest.mark.parametrize(
+        ("sport", "omitted"),
+        [
+            ("cycling", ("avg_ground_contact_time", "avg_stride_length")),
+            ("running", ("avg_power_w", "norm_power_w", "tss")),
+        ],
+        ids=["cycling", "running"],
+    )
+    def test_columns_omit_other_sports_metrics(self, sport: str, omitted: tuple[str, ...]) -> None:
+        cols = columns_for_sport(sport)
+        for key in omitted:
             assert key not in cols
 
     def test_lap_swim_columns_include_swim_metrics(self) -> None:

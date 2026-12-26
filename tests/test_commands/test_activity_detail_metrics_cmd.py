@@ -33,7 +33,7 @@ class TestActivityDetailMetricsCommand:
         mock_auth.assert_called_once()
 
     def test_detail_metrics_json_rows(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
+        mock_auth = mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity_details",
             return_value=_DETAILS,
@@ -45,6 +45,7 @@ class TestActivityDetailMetricsCommand:
         assert parsed["ok"] is True
         assert parsed["count"] == 2
         assert parsed["data"][0] == {"directTimestamp": 1000, "directHeartRate": 120}
+        mock_auth.assert_called_once()
 
     def test_detail_metrics_metric_filter(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands.activities.ensure_authenticated")

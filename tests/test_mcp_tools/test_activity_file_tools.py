@@ -306,10 +306,17 @@ class TestMcpActivityDownload:
         root = tmp_path / "root"
         monkeypatch.setenv("GARMIN_MCP_FILE_ROOT", str(root))
 
-        with pytest.raises(ToolError, match="Input should be 'original'"):
+        with pytest.raises(ToolError, match=r"fmt(.|\n)*Input should be 'original'"):
             self._download(mocker, {"fmt": "pdf"})
 
+        importlib.import_module(_MODULE).download_activity.assert_not_called()
         assert not root.exists()
+
+    def test_unknown_format_is_rejected_by_the_input_schema(self, mocker: Any, tmp_path: Path) -> None:
+        with pytest.raises(ToolError, match="fmt"):
+            self._download(mocker, {"fmt": "pdf", "output_path": str(tmp_path / "x.pdf")})
+
+        importlib.import_module(_MODULE).download_activity.assert_not_called()
 
     def test_failed_exclusive_write_leaves_no_partial_file(
         self, mocker: Any, tmp_path: Path
@@ -389,20 +396,6 @@ class TestMcpActivityDownload:
         if os.name == "posix":
             assert stat.S_IMODE(root.stat().st_mode) == 0o700
             assert stat.S_IMODE(target.stat().st_mode) == 0o600
-
-    def test_unknown_format_is_rejected_by_the_input_schema(self, mocker: Any, tmp_path: Path) -> None:
-        mocker.patch(f"{_MODULE}.ensure_authenticated")
-        download = mocker.patch(f"{_MODULE}.download_activity")
-        mocker.patch(f"{_MODULE}._emit_write_log")
-        server = create_mcp_server(_config())
-
-        with pytest.raises(ToolError, match="fmt"):
-            _call(
-                server,
-                "activity_download",
-                {"activity_id": 1, "fmt": "pdf", "output_path": str(tmp_path / "x.pdf")},
-            )
-        download.assert_not_called()
 
     def test_download_formats_match_the_endpoint_table(self) -> None:
         from typing import get_args
@@ -488,20 +481,15 @@ class TestMcpActivityUpload:
         # Path reduced to length only -- no PII in logs.
         assert event.path_len == len(str(f))
 
-    def test_missing_file_returns_validation_envelope(self, mocker: Any, tmp_path: Path) -> None:
-        mocker.patch(f"{_MODULE}.ensure_authenticated")
-        upload = mocker.patch(f"{_MODULE}.upload_activity")
-        log = mocker.patch(f"{_MODULE}._emit_write_log")
-        server = create_mcp_server(_config())
+    def test_missing_file_in_empty_root_returns_validation_envelope(self, mocker: Any, tmp_path: Path) -> None:
+        row, upload = self._upload(mocker, str(tmp_path / "nope.fit"))
 
-        result = _call(server, "activity_upload", {"file_path": str(tmp_path / "nope.fit")})
-        row = result["rows"][0]
         assert row["ok"] is False
         assert row["error_code"] == "INVALID_INPUT"
         assert row["errors"] == [_GENERIC_UPLOAD_ERROR]
         upload.assert_not_called()
-        event = log.call_args.args[0]
-        assert event.outcome == "failed-validation"
+        log = importlib.import_module(_MODULE)._emit_write_log
+        assert log.call_args.args[0].outcome == "failed-validation"
 
     def test_unavailable_paths_share_one_generic_error(
         self, mocker: Any, tmp_path: Path, monkeypatch: Any
@@ -513,10 +501,16 @@ class TestMcpActivityUpload:
         outside.write_bytes(b"fit")
         (root / "link.fit").symlink_to(outside)
 
-        for path in (str(outside), "../outside.fit", "link.fit", "dir.fit", "missing.fit"):
+        for path in (
+            str(outside), "../outside.fit", "link.fit", "dir.fit", "missing.fit", str(root / "nope.fit")
+        ):
             row, upload = self._upload(mocker, path)
+            assert row["ok"] is False, path
+            assert row["error_code"] == "INVALID_INPUT", path
             assert row["errors"] == [_GENERIC_UPLOAD_ERROR], path
             upload.assert_not_called()
+            log = importlib.import_module(_MODULE)._emit_write_log
+            assert log.call_args.args[0].outcome == "failed-validation", path
 
     @_needs_unprivileged_posix
     def test_permission_error_returns_generic_error(self, mocker: Any, tmp_path: Path) -> None:

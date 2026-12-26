@@ -5,6 +5,7 @@ import socket
 import ssl
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from typing import Any
@@ -207,19 +208,15 @@ class TestStatusCode:
 class TestMakeRequestAuthErrors:
     """Read paths must map 401/403 to AUTH_FAILED like the write path does."""
 
-    def test_make_request_401_raises_auth_failed(self, mocker: Any) -> None:
+    @pytest.mark.parametrize("status", [401, 403])
+    @pytest.mark.parametrize(("request_fn", "arg"), [(_make_request, "/some/url"), (_make_typed_request, 123)])
+    def test_auth_status_raises_auth_failed(
+        self, mocker: Any, request_fn: Callable[..., Any], arg: Any, status: int
+    ) -> None:
         mocker.patch("time.sleep")
-        mock_fn = MagicMock(side_effect=_http_error(401))
+        mock_fn = MagicMock(side_effect=_http_error(status))
         with pytest.raises(GarminCliError) as exc_info:
-            _make_request(mock_fn, "/some/url")
-        assert exc_info.value.error_code == "AUTH_FAILED"
-        assert mock_fn.call_count == 1
-
-    def test_make_request_403_raises_auth_failed(self, mocker: Any) -> None:
-        mocker.patch("time.sleep")
-        mock_fn = MagicMock(side_effect=_http_error(403))
-        with pytest.raises(GarminCliError) as exc_info:
-            _make_request(mock_fn, "/some/url")
+            request_fn(mock_fn, arg)
         assert exc_info.value.error_code == "AUTH_FAILED"
         assert mock_fn.call_count == 1
 
@@ -229,21 +226,6 @@ class TestMakeRequestAuthErrors:
         with pytest.raises(GarminCliError) as exc_info:
             _make_request(mock_fn, "/some/url")
         assert exc_info.value.error_code == "NOT_FOUND"
-
-    def test_make_typed_request_401_raises_auth_failed(self, mocker: Any) -> None:
-        mocker.patch("time.sleep")
-        mock_fn = MagicMock(side_effect=_http_error(401))
-        with pytest.raises(GarminCliError) as exc_info:
-            _make_typed_request(mock_fn, 123)
-        assert exc_info.value.error_code == "AUTH_FAILED"
-        assert mock_fn.call_count == 1
-
-    def test_make_typed_request_403_raises_auth_failed(self, mocker: Any) -> None:
-        mocker.patch("time.sleep")
-        mock_fn = MagicMock(side_effect=_http_error(403))
-        with pytest.raises(GarminCliError) as exc_info:
-            _make_typed_request(mock_fn, 123)
-        assert exc_info.value.error_code == "AUTH_FAILED"
 
 
 class TestRetryLoopClassification:
@@ -349,25 +331,19 @@ class TestResolveDailyCallDelay:
         monkeypatch.delenv("GARMIN_CLI_DAILY_CALL_DELAY", raising=False)
         assert _resolve_daily_call_delay() == 0.5
 
-    def test_env_var_overrides_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("GARMIN_CLI_DAILY_CALL_DELAY", "0.1")
-        assert _resolve_daily_call_delay() == 0.1
-
-    def test_zero_is_allowed(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("GARMIN_CLI_DAILY_CALL_DELAY", "0")
-        assert _resolve_daily_call_delay() == 0.0
-
-    def test_invalid_string_falls_back_to_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("GARMIN_CLI_DAILY_CALL_DELAY", "fast")
-        assert _resolve_daily_call_delay() == 0.5
-
-    def test_negative_falls_back_to_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("GARMIN_CLI_DAILY_CALL_DELAY", "-1")
-        assert _resolve_daily_call_delay() == 0.5
-
-    def test_empty_env_var_falls_back_to_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("GARMIN_CLI_DAILY_CALL_DELAY", "")
-        assert _resolve_daily_call_delay() == 0.5
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            pytest.param("0.1", 0.1, id="override"),
+            pytest.param("0", 0.0, id="zero-allowed"),
+            pytest.param("fast", 0.5, id="invalid-falls-back"),
+            pytest.param("-1", 0.5, id="negative-falls-back"),
+            pytest.param("", 0.5, id="empty-falls-back"),
+        ],
+    )
+    def test_env_value(self, monkeypatch: pytest.MonkeyPatch, raw: str, expected: float) -> None:
+        monkeypatch.setenv("GARMIN_CLI_DAILY_CALL_DELAY", raw)
+        assert _resolve_daily_call_delay() == expected
 
     def test_env_read_at_call_time(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("GARMIN_CLI_DAILY_CALL_DELAY", raising=False)
@@ -384,29 +360,20 @@ class TestResolveRetryDelays:
         monkeypatch.delenv("GARMIN_CLI_RETRY_DELAYS", raising=False)
         assert _resolve_retry_delays() == [2, 4, 8]
 
-    def test_env_var_overrides_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("GARMIN_CLI_RETRY_DELAYS", "1,2,4")
-        assert _resolve_retry_delays() == [1.0, 2.0, 4.0]
-
-    def test_float_values_accepted(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("GARMIN_CLI_RETRY_DELAYS", "0.5,1.5,3.0")
-        assert _resolve_retry_delays() == [0.5, 1.5, 3.0]
-
-    def test_invalid_string_falls_back_to_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("GARMIN_CLI_RETRY_DELAYS", "not,valid")
-        assert _resolve_retry_delays() == [2, 4, 8]
-
-    def test_zero_value_falls_back_to_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("GARMIN_CLI_RETRY_DELAYS", "1,0,4")
-        assert _resolve_retry_delays() == [2, 4, 8]
-
-    def test_negative_value_falls_back_to_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("GARMIN_CLI_RETRY_DELAYS", "1,-2,4")
-        assert _resolve_retry_delays() == [2, 4, 8]
-
-    def test_empty_env_var_falls_back_to_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("GARMIN_CLI_RETRY_DELAYS", "")
-        assert _resolve_retry_delays() == [2, 4, 8]
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            pytest.param("1,2,4", [1.0, 2.0, 4.0], id="override"),
+            pytest.param("0.5,1.5,3.0", [0.5, 1.5, 3.0], id="floats"),
+            pytest.param("not,valid", [2, 4, 8], id="invalid-falls-back"),
+            pytest.param("1,0,4", [2, 4, 8], id="zero-falls-back"),
+            pytest.param("1,-2,4", [2, 4, 8], id="negative-falls-back"),
+            pytest.param("", [2, 4, 8], id="empty-falls-back"),
+        ],
+    )
+    def test_env_value(self, monkeypatch: pytest.MonkeyPatch, raw: str, expected: list[float]) -> None:
+        monkeypatch.setenv("GARMIN_CLI_RETRY_DELAYS", raw)
+        assert _resolve_retry_delays() == expected
 
     def test_env_read_at_call_time(
         self, monkeypatch: pytest.MonkeyPatch
@@ -436,12 +403,9 @@ class TestResolveFetchConcurrency:
         monkeypatch.delenv("GARMIN_CLI_FETCH_CONCURRENCY", raising=False)
         assert _resolve_fetch_concurrency() == 4
 
-    def test_env_var_overrides_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("GARMIN_CLI_FETCH_CONCURRENCY", "2")
-        assert _resolve_fetch_concurrency() == 2
-
-    def test_fraction_truncates(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("GARMIN_CLI_FETCH_CONCURRENCY", "2.9")
+    @pytest.mark.parametrize("raw", ["2", "2.9"], ids=["override", "fraction-truncates"])
+    def test_env_var_overrides_default(self, monkeypatch: pytest.MonkeyPatch, raw: str) -> None:
+        monkeypatch.setenv("GARMIN_CLI_FETCH_CONCURRENCY", raw)
         assert _resolve_fetch_concurrency() == 2
 
     @pytest.mark.parametrize("raw", ["0", "-1", "fast", "", "0.4", "inf", "-inf", "nan"])

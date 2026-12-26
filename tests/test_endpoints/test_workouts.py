@@ -95,14 +95,6 @@ def test_workout_reads_map_auth_rejections_to_auth_failed(
 
 class TestGetCalendarRange:
 
-    def test_returns_list(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.return_value = {"calendarItems": []}
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-
-        result = get_calendar_range(date(2026, 3, 11), date(2026, 3, 17))
-        assert isinstance(result, list)
-
     def test_iterates_weekly_for_multi_week_range(self, mocker: Any) -> None:
         mock_garth = MagicMock()
         mock_garth.connectapi.return_value = {"calendarItems": []}
@@ -137,21 +129,15 @@ class TestGetCalendarRange:
         result = get_calendar_range(date(2026, 3, 11), date(2026, 3, 12))
         assert result == [{"date": "2026-03-11", "title": "Inside"}]
 
-    def test_empty_calendar_returns_empty_list(self, mocker: Any) -> None:
+    @pytest.mark.parametrize("end", [date(2026, 3, 17), date(2026, 3, 11)], ids=["week", "single-day"])
+    def test_empty_calendar_returns_empty_list(self, mocker: Any, end: date) -> None:
         mock_garth = MagicMock()
         mock_garth.connectapi.return_value = {"calendarItems": []}
         mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
-        result = get_calendar_range(date(2026, 3, 11), date(2026, 3, 17))
+        result = get_calendar_range(date(2026, 3, 11), end)
+        assert isinstance(result, list)  # a UserList would equal [] too
         assert result == []
-
-    def test_single_day_range(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.return_value = {"calendarItems": []}
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
-
-        result = get_calendar_range(date(2026, 3, 11), date(2026, 3, 11))
-        assert result is not None
 
     def test_http_429_raises_rate_limited_code(self, mocker: Any) -> None:
         mock_garth = MagicMock()
@@ -425,10 +411,14 @@ class TestCalendarIncludesScheduledByPeriod:
 
         assert [item["id"] for item in result] == [9001, 1]
 
-    @pytest.mark.parametrize("status", [404, 403, 500])
-    def test_by_period_failure_keeps_calendar_items(self, mocker: Any, status: int) -> None:
+    @pytest.mark.parametrize(
+        "failure",
+        [_http_error(404), _http_error(403), _http_error(500), TimeoutError("read timed out")],
+        ids=["404", "403", "500", "timeout"],
+    )
+    def test_by_period_failure_keeps_calendar_items(self, mocker: Any, failure: Exception) -> None:
         on_calendar = {"id": 1, "itemType": "workout", "date": "2026-03-14", "workoutId": 2, "title": "Run"}
-        self._patch(mocker, [on_calendar], _http_error(status))
+        self._patch(mocker, [on_calendar], failure)
 
         assert get_calendar_range(date(2026, 3, 11), date(2026, 3, 17)) == [on_calendar]
 
@@ -438,12 +428,6 @@ class TestCalendarIncludesScheduledByPeriod:
 
         assert get_calendar_range(date(2026, 3, 11), date(2026, 3, 17)) == []
         sleep.assert_not_called()
-
-    def test_by_period_transport_failure_keeps_calendar_items(self, mocker: Any) -> None:
-        on_calendar = {"id": 1, "itemType": "workout", "date": "2026-03-14", "workoutId": 2, "title": "Run"}
-        self._patch(mocker, [on_calendar], TimeoutError("read timed out"))
-
-        assert get_calendar_range(date(2026, 3, 11), date(2026, 3, 17)) == [on_calendar]
 
     def test_live_calendar_sport_key_fills_type(self) -> None:
         live_item = {"id": 5, "itemType": "workout", "date": "2026-03-14", "workoutId": 2, "sportTypeKey": "running"}

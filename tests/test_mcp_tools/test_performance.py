@@ -1,6 +1,7 @@
 """Performance MCP tool tests."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 from unittest.mock import MagicMock
@@ -44,71 +45,51 @@ class TestMetricsEndpoints:
         result = metrics_endpoints.get_race_predictions()
         assert result == []
 
-    def test_get_endurance_score(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("get_score", "path", "score"),
+        [
+            (metrics_endpoints.get_endurance_score, "/metrics-service/metrics/endurancescore", 5100),
+            (metrics_endpoints.get_hill_score, "/metrics-service/metrics/hillscore", 42),
+        ],
+        ids=["endurance", "hill"],
+    )
+    def test_get_score(self, mocker: Any, get_score: Callable[..., Any], path: str, score: int) -> None:
         mock_request = mocker.patch(
             "garmin_cli.endpoints.metrics._request",
-            return_value={"calendarDate": "2026-01-01", "overallScore": 5100},
+            return_value={"calendarDate": "2026-01-01", "overallScore": score},
         )
-        result = metrics_endpoints.get_endurance_score(date(2026, 1, 1))
-        assert result["overallScore"] == 5100
-        mock_request.assert_called_once_with(
-            "/metrics-service/metrics/endurancescore",
-            params={"calendarDate": "2026-01-01"},
-        )
+        result = get_score(date(2026, 1, 1))
+        assert result["overallScore"] == score
+        mock_request.assert_called_once_with(path, params={"calendarDate": "2026-01-01"})
 
-    def test_get_endurance_score_coalesces_none(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        "get_score",
+        [metrics_endpoints.get_endurance_score, metrics_endpoints.get_hill_score],
+        ids=["endurance", "hill"],
+    )
+    def test_get_score_coalesces_none(self, mocker: Any, get_score: Callable[..., Any]) -> None:
         mocker.patch("garmin_cli.endpoints.metrics._request", return_value=None)
-        result = metrics_endpoints.get_endurance_score(date(2026, 1, 1))
+        result = get_score(date(2026, 1, 1))
         assert result == {}
 
-    def test_get_endurance_score_range(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("get_range", "get_score", "score"),
+        [
+            (metrics_endpoints.get_endurance_score_range, metrics_endpoints.get_endurance_score, 5100),
+            (metrics_endpoints.get_hill_score_range, metrics_endpoints.get_hill_score, 42),
+        ],
+        ids=["endurance", "hill"],
+    )
+    def test_get_score_range(
+        self, mocker: Any, get_range: Callable[..., Any], get_score: Callable[..., Any], score: int
+    ) -> None:
         mock_collect = mocker.patch(
             "garmin_cli.endpoints.metrics._collect_daily_range",
-            return_value=[{"calendarDate": "2026-01-01", "overallScore": 5100}],
+            return_value=[{"calendarDate": "2026-01-01", "overallScore": score}],
         )
-        result = metrics_endpoints.get_endurance_score_range(
-            date(2026, 1, 1),
-            date(2026, 1, 3),
-        )
-        assert result[0]["overallScore"] == 5100
-        mock_collect.assert_called_once_with(
-            metrics_endpoints.get_endurance_score,
-            date(2026, 1, 1),
-            date(2026, 1, 3),
-        )
-
-    def test_get_hill_score(self, mocker: Any) -> None:
-        mock_request = mocker.patch(
-            "garmin_cli.endpoints.metrics._request",
-            return_value={"calendarDate": "2026-01-01", "overallScore": 42},
-        )
-        result = metrics_endpoints.get_hill_score(date(2026, 1, 1))
-        assert result["overallScore"] == 42
-        mock_request.assert_called_once_with(
-            "/metrics-service/metrics/hillscore",
-            params={"calendarDate": "2026-01-01"},
-        )
-
-    def test_get_hill_score_coalesces_none(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.endpoints.metrics._request", return_value=None)
-        result = metrics_endpoints.get_hill_score(date(2026, 1, 1))
-        assert result == {}
-
-    def test_get_hill_score_range(self, mocker: Any) -> None:
-        mock_collect = mocker.patch(
-            "garmin_cli.endpoints.metrics._collect_daily_range",
-            return_value=[{"calendarDate": "2026-01-01", "overallScore": 42}],
-        )
-        result = metrics_endpoints.get_hill_score_range(
-            date(2026, 1, 1),
-            date(2026, 1, 3),
-        )
-        assert result[0]["overallScore"] == 42
-        mock_collect.assert_called_once_with(
-            metrics_endpoints.get_hill_score,
-            date(2026, 1, 1),
-            date(2026, 1, 3),
-        )
+        result = get_range(date(2026, 1, 1), date(2026, 1, 3))
+        assert result[0]["overallScore"] == score
+        mock_collect.assert_called_once_with(get_score, date(2026, 1, 1), date(2026, 1, 3))
 
     def test_get_race_predictions_not_found(self, mocker: Any) -> None:
         mock_garth = MagicMock()
@@ -169,29 +150,18 @@ class TestPerformanceTools:
         assert rows["Marathon"]["predicted_time_seconds"] == 12600
         assert rows["5K"]["distance_meters"] == 5000
 
-    def test_performance_endurance_score(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(("metric", "score"), [("endurance_score", 5100), ("hill_score", 42)])
+    def test_performance_score(self, mocker: Any, metric: str, score: int) -> None:
 
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch(
-            "garmin_cli.mcp_tools.performance.get_endurance_score_range",
-            return_value=[{"calendarDate": "2026-01-01", "overallScore": 5100}],
+            f"garmin_cli.mcp_tools.performance.get_{metric}_range",
+            return_value=[{"calendarDate": "2026-01-01", "overallScore": score}],
         )
         server = create_mcp_server(_config())
-        result = _call(server, "performance_endurance_score", {"start_date": "2026-01-01", "end_date": "2026-01-07"})
+        result = _call(server, f"performance_{metric}", {"start_date": "2026-01-01", "end_date": "2026-01-07"})
         assert result["count"] == 1
-        assert result["rows"][0]["overall_score"] == 5100
-
-    def test_performance_hill_score(self, mocker: Any) -> None:
-
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.mcp_tools.performance.get_hill_score_range",
-            return_value=[{"calendarDate": "2026-01-01", "overallScore": 42}],
-        )
-        server = create_mcp_server(_config())
-        result = _call(server, "performance_hill_score", {"start_date": "2026-01-01", "end_date": "2026-01-07"})
-        assert result["count"] == 1
-        assert result["rows"][0]["overall_score"] == 42
+        assert result["rows"][0]["overall_score"] == score
 
     def test_performance_thresholds(self, mocker: Any) -> None:
 

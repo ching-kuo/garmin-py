@@ -1,9 +1,11 @@
 """CLI integration tests for activity metrics-describe command."""
 from __future__ import annotations
 
+import copy
 import json
 from typing import Any
 
+import pytest
 from click.testing import CliRunner
 
 from garmin_cli.cli import cli
@@ -25,59 +27,26 @@ class TestActivityMetricsDescribeCommand:
         runner.invoke(cli, ["activity", "metrics-describe", "12345678"])
         mock_auth.assert_called_once()
 
-    def test_metrics_describe_exit_code_0(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.activities.get_activity_details",
-            return_value={"metricDescriptors": []},
-        )
-        mocker.patch(
-            "garmin_cli.commands.activities.serialize_metrics_descriptors",
-            return_value=[
+    @pytest.mark.parametrize(
+        "rows",
+        [
+            [],
+            [{"key": "directSpeed", "unit": "mps", "metricsIndex": 0}],
+            [{"key": "heartRate", "unit": "bpm", "metricsIndex": 0}],
+            [{"key": "heartRate", "unit": "bpm", "metricsIndex": 1}],
+            [
                 {"key": "directSpeed", "unit": "mps", "metricsIndex": 0},
                 {"key": "heartRate", "unit": "bpm", "metricsIndex": 1},
             ],
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "activity", "metrics-describe", "12345678"])
-        assert result.exit_code == 0
-
-    def test_metrics_describe_json_ok_true(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.activities.get_activity_details",
-            return_value={"metricDescriptors": []},
-        )
-        mocker.patch(
-            "garmin_cli.commands.activities.serialize_metrics_descriptors",
-            return_value=[{"key": "heartRate", "unit": "bpm", "metricsIndex": 0}],
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "activity", "metrics-describe", "12345678"])
-        parsed = json.loads(result.output)
-        assert parsed["ok"] is True
-
-    def test_metrics_describe_count_matches_data(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.activities.get_activity_details",
-            return_value={"metricDescriptors": []},
-        )
-        mocker.patch(
-            "garmin_cli.commands.activities.serialize_metrics_descriptors",
-            return_value=[
+            [
                 {"key": "directSpeed", "unit": "mps", "metricsIndex": 0},
                 {"key": "heartRate", "unit": "bpm", "metricsIndex": 1},
                 {"key": "directPower", "unit": "watt", "metricsIndex": 2},
             ],
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "activity", "metrics-describe", "12345678"])
-        parsed = json.loads(result.output)
-        assert parsed["count"] == 3
-        assert len(parsed["data"]) == 3
-
-    def test_metrics_describe_data_has_expected_keys(self, mocker: Any) -> None:
+        ],
+        ids=["empty", "speed", "heart-rate-index-0", "heart-rate-index-1", "two", "three"],
+    )
+    def test_metrics_describe_json_envelope(self, mocker: Any, rows: list[dict[str, Any]]) -> None:
         mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity_details",
@@ -85,47 +54,16 @@ class TestActivityMetricsDescribeCommand:
         )
         mocker.patch(
             "garmin_cli.commands.activities.serialize_metrics_descriptors",
-            return_value=[{"key": "heartRate", "unit": "bpm", "metricsIndex": 1}],
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "activity", "metrics-describe", "12345678"])
-        parsed = json.loads(result.output)
-        row = parsed["data"][0]
-        assert "key" in row
-        assert "unit" in row
-        assert "metricsIndex" in row
-
-    def test_metrics_describe_no_date_range_in_envelope(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.activities.get_activity_details",
-            return_value={"metricDescriptors": []},
-        )
-        mocker.patch(
-            "garmin_cli.commands.activities.serialize_metrics_descriptors",
-            return_value=[],
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "activity", "metrics-describe", "12345678"])
-        parsed = json.loads(result.output)
-        assert parsed.get("date_range") is None
-
-    def test_metrics_describe_empty_descriptors_exit_0(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.activities.get_activity_details",
-            return_value={"metricDescriptors": []},
-        )
-        mocker.patch(
-            "garmin_cli.commands.activities.serialize_metrics_descriptors",
-            return_value=[],
+            return_value=copy.deepcopy(rows),
         )
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["--json", "activity", "metrics-describe", "12345678"])
         assert result.exit_code == 0
         parsed = json.loads(result.output)
-        assert parsed["count"] == 0
-        assert parsed["data"] == []
+        assert parsed["ok"] is True
+        assert parsed["count"] == len(rows)
+        assert parsed["data"] == rows
+        assert parsed.get("date_range") is None
 
     def test_metrics_describe_auth_failure_exit_1(self, mocker: Any) -> None:
         from garmin_cli.exceptions import GarminCliError

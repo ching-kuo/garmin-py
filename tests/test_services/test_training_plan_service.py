@@ -57,13 +57,6 @@ def test_plan_schema_rejects_source_schedule_used_twice() -> None:
     assert any("source schedule more than once" in error for error in validate_training_plan(plan))
 
 
-def test_plan_schema_accepts_removal_only_plan() -> None:
-    plan = _plan()
-    plan["entries"] = []
-    plan["removals"] = [{"schedule_id": 20, "expected_date": "2026-07-05"}]
-    assert validate_training_plan(plan) == []
-
-
 def test_plan_schema_rejects_unknown_nested_workout_fields() -> None:
     plan = _plan()
     plan["entries"] = [
@@ -330,6 +323,7 @@ def test_preview_removal_of_absent_schedule_is_a_no_op() -> None:
     plan = _plan()
     plan["entries"] = []
     plan["removals"] = [{"schedule_id": 20, "expected_date": "2026-07-05"}]
+    assert validate_training_plan(plan) == []
     result = preview_training_plan(plan, [], {})
     assert result["complete"] is True
     assert result["operations"] == [

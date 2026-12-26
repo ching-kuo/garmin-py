@@ -68,31 +68,24 @@ def _multisport(mocker: Any, parent: bool, children: list[dict[str, Any]]) -> An
 
 
 class TestFetchOneActivityLaps:
-    def test_running_routes_to_raw_splits(self, rec: _Recorder) -> None:
-        activity = {"activityType": {"typeKey": "running"}}
-        rows, profile = fetch_one_activity_laps(activity, 1)
-        assert rec.splits_calls == [1]
-        assert rec.typed_calls == []
-        assert rows == [{"id": 1, "src": "splits"}]
+    @pytest.mark.parametrize(
+        ("sport", "activity_id", "src"),
+        [
+            ("running", 1, "splits"),
+            ("cycling", 4, "splits"),
+            ("open_water_swimming", 3, "splits"),
+            ("lap_swimming", 2, "typed"),
+        ],
+    )
+    def test_sport_routes_to_its_splits_endpoint(
+        self, rec: _Recorder, sport: str, activity_id: int, src: str
+    ) -> None:
+        rows, profile = fetch_one_activity_laps({"activityType": {"typeKey": sport}}, activity_id)
+        assert rec.splits_calls == ([activity_id] if src == "splits" else [])
+        assert rec.typed_calls == ([activity_id] if src == "typed" else [])
+        assert rows == [{"id": activity_id, "src": src}]
         assert isinstance(profile, SportProfile)
-
-    def test_lap_swim_routes_to_typed_splits(self, rec: _Recorder) -> None:
-        activity = {"activityType": {"typeKey": "lap_swimming"}}
-        rows, _profile = fetch_one_activity_laps(activity, 2)
-        assert rec.typed_calls == [2]
-        assert rec.splits_calls == []
-        assert rows == [{"id": 2, "src": "typed"}]
-
-    def test_open_water_swim_routes_to_raw_splits(self, rec: _Recorder) -> None:
-        activity = {"activityType": {"typeKey": "open_water_swimming"}}
-        _rows, _profile = fetch_one_activity_laps(activity, 3)
-        assert rec.splits_calls == [3]
-        assert rec.typed_calls == []
-
-    def test_returned_profile_matches_sport(self, rec: _Recorder) -> None:
-        activity = {"activityType": {"typeKey": "cycling"}}
-        _rows, profile = fetch_one_activity_laps(activity, 4)
-        assert "cycling" in profile.type_keys
+        assert sport in profile.type_keys
 
 
 class TestFetchLapsForActivity:
@@ -103,42 +96,57 @@ class TestFetchLapsForActivity:
         assert rec.splits_calls == [10]
         assert all("leg_index" not in row for row in rows)
 
-    def test_multisport_fans_out_and_stamps_leg_index(self, mocker: Any, rec: _Recorder) -> None:
+    @pytest.mark.parametrize(
+        ("parent_id", "children", "splits_calls", "typed_calls", "leg_indexes"),
+        [
+            pytest.param(
+                100,
+                [
+                    {"activityId": 101, "activityType": {"typeKey": "open_water_swimming"}},
+                    {"activityId": 102, "activityType": {"typeKey": "cycling"}},
+                    {"activityId": 103, "activityType": {"typeKey": "running"}},
+                ],
+                [101, 102, 103], [], {0, 1, 2},
+                id="raw-splits-legs",
+            ),
+            pytest.param(
+                200,
+                [
+                    {"activityId": 201, "activityType": {"typeKey": "lap_swimming"}},
+                    {"activityId": 202, "activityType": {"typeKey": "cycling"}},
+                ],
+                [202], [201], {0, 1},
+                id="lap-swim-leg-uses-typed-splits",
+            ),
+            pytest.param(
+                300,
+                [
+                    {"activityId": 301, "activityType": {"typeKey": "running"}},
+                    {"activityType": {"typeKey": "cycling"}},  # no activityId -> skipped
+                    {"activityId": 303, "activityType": {"typeKey": "running"}},
+                ],
+                [301, 303], [], {0, 2},
+                id="leg-without-id-skipped",
+            ),
+        ],
+    )
+    def test_multisport_fans_out_and_stamps_leg_index(
+        self,
+        mocker: Any,
+        rec: _Recorder,
+        parent_id: int,
+        children: list[dict[str, Any]],
+        splits_calls: list[int],
+        typed_calls: list[int],
+        leg_indexes: set[int],
+    ) -> None:
         parent = {"activityType": {"typeKey": "multi_sport"}}
-        children = [
-            {"activityId": 101, "activityType": {"typeKey": "open_water_swimming"}},
-            {"activityId": 102, "activityType": {"typeKey": "cycling"}},
-            {"activityId": 103, "activityType": {"typeKey": "running"}},
-        ]
         _multisport(mocker, True, children)
-        rows, _profile = fetch_laps_for_activity(parent, 100)
-        assert {row["leg_index"] for row in rows} == {0, 1, 2}
-        # parent id never fetched; each child fetched once via raw splits
-        assert rec.splits_calls == [101, 102, 103]
-        assert rec.typed_calls == []
-
-    def test_multisport_routes_lap_swim_child_to_typed(self, mocker: Any, rec: _Recorder) -> None:
-        parent = {"activityType": {"typeKey": "multi_sport"}}
-        children = [
-            {"activityId": 201, "activityType": {"typeKey": "lap_swimming"}},
-            {"activityId": 202, "activityType": {"typeKey": "cycling"}},
-        ]
-        _multisport(mocker, True, children)
-        fetch_laps_for_activity(parent, 200)
-        assert rec.typed_calls == [201]
-        assert rec.splits_calls == [202]
-
-    def test_multisport_skips_children_without_activity_id(self, mocker: Any, rec: _Recorder) -> None:
-        parent = {"activityType": {"typeKey": "multi_sport"}}
-        children = [
-            {"activityId": 301, "activityType": {"typeKey": "running"}},
-            {"activityType": {"typeKey": "cycling"}},  # no activityId -> skipped
-            {"activityId": 303, "activityType": {"typeKey": "running"}},
-        ]
-        _multisport(mocker, True, children)
-        rows, _profile = fetch_laps_for_activity(parent, 300)
-        assert rec.splits_calls == [301, 303]
-        assert {row["leg_index"] for row in rows} == {0, 2}
+        rows, _profile = fetch_laps_for_activity(parent, parent_id)
+        assert {row["leg_index"] for row in rows} == leg_indexes
+        # parent id never fetched; each child fetched once
+        assert rec.splits_calls == splits_calls
+        assert rec.typed_calls == typed_calls
 
     def test_multisport_parent_without_children_falls_back_to_single(self, mocker: Any, rec: _Recorder) -> None:
         _multisport(mocker, True, [])

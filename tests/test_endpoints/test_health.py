@@ -1,6 +1,7 @@
 """Tests for garmin_cli.endpoints.health — all health endpoint functions."""
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import date, timedelta
 from typing import Any
 from unittest.mock import MagicMock
@@ -58,51 +59,31 @@ class TestGetHrv:
 
 class TestHealthEndpointErrorHandling:
 
+    @pytest.mark.parametrize("getter", [get_sleep, get_hrv])
     def test_http_404_raises_garmin_cli_error_with_not_found_code(
-        self, mocker: Any
+        self, mocker: Any, getter: Any
     ) -> None:
         mock_garth = MagicMock()
         mock_garth.connectapi.side_effect = _http_error(404)
         mocker.patch("garmin_cli.endpoints.health.garth", mock_garth)
 
         with pytest.raises(GarminCliError) as exc_info:
-            get_sleep(date(2026, 3, 11), date(2026, 3, 11))
+            getter(date(2026, 3, 11), date(2026, 3, 11))
         assert exc_info.value.error_code == "NOT_FOUND"
 
-    def test_http_429_raises_rate_limited_error_after_retries(
-        self, mocker: Any
+    @pytest.mark.parametrize(("status", "code"), [(429, "RATE_LIMITED"), (500, "SERVER_ERROR")])
+    def test_retryable_status_raises_classified_error_after_retries(
+        self, mocker: Any, status: int, code: str
     ) -> None:
         mock_garth = MagicMock()
-        # 4 calls: 1 initial + 3 retries — all return 429
-        mock_garth.connectapi.side_effect = [_http_error(429)] * 4
+        # 4 calls: 1 initial + 3 retries — all fail
+        mock_garth.connectapi.side_effect = [_http_error(status)] * 4
         mocker.patch("garmin_cli.endpoints.health.garth", mock_garth)
-        mocker.patch("time.sleep")  # avoid real delays in tests
+        mock_sleep = mocker.patch("time.sleep")  # avoid real delays in tests
 
         with pytest.raises(GarminCliError) as exc_info:
             get_sleep(date(2026, 3, 11), date(2026, 3, 11))
-        assert exc_info.value.error_code == "RATE_LIMITED"
-
-    def test_http_500_raises_server_error_after_retries(
-        self, mocker: Any
-    ) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.side_effect = [_http_error(500)] * 4
-        mocker.patch("garmin_cli.endpoints.health.garth", mock_garth)
-        mocker.patch("time.sleep")
-
-        with pytest.raises(GarminCliError) as exc_info:
-            get_sleep(date(2026, 3, 11), date(2026, 3, 11))
-        assert exc_info.value.error_code == "SERVER_ERROR"
-
-    def test_http_429_retries_before_failing(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.side_effect = [_http_error(429)] * 4
-        mocker.patch("garmin_cli.endpoints.health.garth", mock_garth)
-        mock_sleep = mocker.patch("time.sleep")
-
-        with pytest.raises(GarminCliError):
-            get_sleep(date(2026, 3, 11), date(2026, 3, 11))
-
+        assert exc_info.value.error_code == code
         assert mock_sleep.call_count >= 1
 
     def test_http_429_succeeds_on_retry(self, mocker: Any) -> None:
@@ -117,37 +98,44 @@ class TestHealthEndpointErrorHandling:
         result = get_sleep(date(2026, 3, 11), date(2026, 3, 11))
         assert result is not None
 
-    def test_hrv_404_raises_not_found(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
-        mock_garth.connectapi.side_effect = _http_error(404)
-        mocker.patch("garmin_cli.endpoints.health.garth", mock_garth)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            get_hrv(date(2026, 3, 11), date(2026, 3, 11))
-        assert exc_info.value.error_code == "NOT_FOUND"
-
 
 class TestDailyHealthRangeHelpers:
 
-    def test_body_battery_range_single_ranged_call(self, mocker: Any) -> None:
-        # reports/daily accepts a start/end range natively: one call, one item
-        # per day (the old per-day bodyBattery/{date} endpoint was removed).
+    @pytest.mark.parametrize(
+        ("getter", "path", "rows"),
+        [
+            # reports/daily accepts a start/end range natively: one call, one item
+            # per day (the old per-day bodyBattery/{date} endpoint was removed).
+            pytest.param(
+                get_body_battery_range,
+                "/wellness-service/wellness/bodyBattery/reports/daily",
+                [
+                    {"date": "2026-03-11", "bodyBatteryValuesArray": [[1000, 85]]},
+                    {"date": "2026-03-12", "bodyBatteryValuesArray": [[2000, 75]]},
+                ],
+                id="body_battery",
+            ),
+            # wellness/dailySleeps ignores the range and returns about a year.
+            pytest.param(
+                get_sleep,
+                "/sleep-service/sleep/dailySleepSummariesByDate",
+                [{"calendarDate": "2026-03-11"}, {"calendarDate": "2026-03-12"}],
+                id="sleep",
+            ),
+        ],
+    )
+    def test_short_wellness_range_is_a_single_ranged_call(
+        self, mocker: Any, getter: Any, path: str, rows: list[dict[str, Any]]
+    ) -> None:
         mock_garth = mocker.MagicMock()
-        mock_garth.connectapi.return_value = [
-            {"date": "2026-03-11", "bodyBatteryValuesArray": [[1000, 85]]},
-            {"date": "2026-03-12", "bodyBatteryValuesArray": [[2000, 75]]},
-        ]
+        mock_garth.connectapi.return_value = deepcopy(rows)
         mocker.patch("garmin_cli.endpoints.health.garth", mock_garth)
 
-        result = get_body_battery_range(date(2026, 3, 11), date(2026, 3, 12))
+        result = getter(date(2026, 3, 11), date(2026, 3, 12))
 
-        assert result == [
-            {"date": "2026-03-11", "bodyBatteryValuesArray": [[1000, 85]]},
-            {"date": "2026-03-12", "bodyBatteryValuesArray": [[2000, 75]]},
-        ]
+        assert result == rows
         mock_garth.connectapi.assert_called_once_with(
-            "/wellness-service/wellness/bodyBattery/reports/daily",
-            params={"startDate": "2026-03-11", "endDate": "2026-03-12"},
+            path, params={"startDate": "2026-03-11", "endDate": "2026-03-12"}
         )
 
     def test_body_battery_range_wraps_dict_and_skips_empty(self, mocker: Any) -> None:
@@ -191,20 +179,6 @@ class TestDailyHealthRangeHelpers:
         assert all((e - s).days + 1 <= 31 for s, e in spans)
         assert all(nxt[0] == prev[1] + timedelta(days=1) for prev, nxt in zip(spans, spans[1:], strict=False))
         assert rows == [{"calendarDate": s.isoformat()} for s, _ in spans]
-
-    def test_sleep_uses_the_range_honouring_path(self, mocker: Any) -> None:
-        # wellness/dailySleeps ignores the range and returns about a year.
-        mock_garth = mocker.MagicMock()
-        mock_garth.connectapi.return_value = [{"calendarDate": "2026-03-11"}, {"calendarDate": "2026-03-12"}]
-        mocker.patch("garmin_cli.endpoints.health.garth", mock_garth)
-
-        rows = get_sleep(date(2026, 3, 11), date(2026, 3, 12))
-
-        assert rows == [{"calendarDate": "2026-03-11"}, {"calendarDate": "2026-03-12"}]
-        mock_garth.connectapi.assert_called_once_with(
-            "/sleep-service/sleep/dailySleepSummariesByDate",
-            params={"startDate": "2026-03-11", "endDate": "2026-03-12"},
-        )
 
     def test_sleep_drops_the_dateless_placeholder_for_an_unrecorded_night(self, mocker: Any) -> None:
         # Live 2026-12-14: a night not yet recorded comes back with calendarDate

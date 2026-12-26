@@ -73,26 +73,12 @@ class TestActivityTools:
         _call(server, "activity_list", {"start_date": "2026-03-01", "end_date": "2026-03-10"})
         mock_list.assert_called_once_with(20, 0, None, None, date(2026, 3, 1), date(2026, 3, 10))
 
-    def test_activity_list_start_date_only_raises(self, mocker: Any) -> None:
+    @pytest.mark.parametrize("args", [{"start_date": "2026-03-15"}, {"end_date": "2026-03-10"}], ids=["start", "end"])
+    def test_activity_list_one_sided_date_range_raises(self, mocker: Any, args: dict[str, str]) -> None:
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         server = create_mcp_server(_config())
         with pytest.raises(Exception, match="start_date and end_date must be provided together"):
-            _call(server, "activity_list", {"start_date": "2026-03-15"})
-
-    def test_activity_list_end_date_only_raises(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        server = create_mcp_server(_config())
-        with pytest.raises(Exception, match="start_date and end_date must be provided together"):
-            _call(server, "activity_list", {"end_date": "2026-03-10"})
-
-    def test_activity_get(self, mocker: Any) -> None:
-
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        mocker.patch("garmin_cli.mcp_tools.activities.get_activity", return_value={"activityId": 123, "startTimeLocal": "2026-01-01", "activityName": "Run", "activityType": {"typeKey": "running"}, "distance": 10000, "duration": 3600, "averageHR": 155})
-        server = create_mcp_server(_config())
-        result = _call(server, "activity_get", {"activity_id": 123})
-        assert result["count"] == 1
-        assert result["rows"][0]["id"] == 123
+            _call(server, "activity_list", args)
 
     def test_activity_get_detail_true(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
@@ -125,7 +111,8 @@ class TestActivityTools:
         assert "avg_speed_kmh" in row
         assert "avg_cadence_spm" in row
 
-    def test_activity_get_default_compact(self, mocker: Any) -> None:
+    @pytest.mark.parametrize("args", [{}, {"detail": False}], ids=["default", "detail_false"])
+    def test_activity_get_compact(self, mocker: Any, args: dict[str, bool]) -> None:
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.activities.get_activity",
@@ -140,55 +127,70 @@ class TestActivityTools:
             },
         )
         server = create_mcp_server(_config())
-        result = _call(server, "activity_get", {"activity_id": 123})
+        result = _call(server, "activity_get", {"activity_id": 123, **args})
         assert result["count"] == 1
         row = result["rows"][0]
-        assert "id" in row
+        assert row["id"] == 123
         assert "max_hr" not in row
 
-    def test_activity_get_detail_false_compact(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("activity", "expected"),
+        [
+            pytest.param(
+                {
+                    "activityId": 200,
+                    "activityType": {"typeKey": "running"},
+                    "averageRunningCadenceInStepsPerMinute": 180.0,
+                    "avgGroundContactTime": 240,
+                    "avgVerticalOscillation": 8.4,
+                    "avgVerticalRatio": 6.5,
+                    "avgStrideLength": 132.0,
+                    "aerobicTrainingEffect": 3.2,
+                },
+                {
+                    "avg_cadence_spm": 180.0,
+                    "avg_ground_contact_time": 240,
+                    "avg_vertical_oscillation": 8.4,
+                    "aerobic_training_effect": 3.2,
+                },
+                id="running_dynamics",
+            ),
+            pytest.param(
+                {
+                    "activityId": 300,
+                    "activityType": {"typeKey": "cycling"},
+                    "averagePower": 220.0,
+                    "maxPower": 600.0,
+                    "normPower": 235.0,
+                    "trainingStressScore": 95.0,
+                    "intensityFactor": 0.88,
+                },
+                {"avg_power_w": 220.0, "norm_power_w": 235.0, "tss": 95.0, "intensity_factor": 0.88},
+                id="cycling_power",
+            ),
+            pytest.param(
+                {
+                    "activityId": 400,
+                    "activityType": {"typeKey": "lap_swimming"},
+                    "avgSwolf": 38,
+                    "strokes": 720,
+                    "averageStrokeRate": 28.5,
+                    "avgStrokeDistance": 1.85,
+                },
+                {"swolf": 38, "total_strokes": 720, "avg_stroke_rate": 28.5, "distance_per_stroke": 1.85},
+                id="lap_swim",
+            ),
+        ],
+    )
+    def test_activity_get_detail_returns_sport_metrics(
+        self, mocker: Any, activity: dict[str, Any], expected: dict[str, Any]
+    ) -> None:
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.mcp_tools.activities.get_activity",
-            return_value={
-                "activityId": 123,
-                "startTimeLocal": "2026-01-01",
-                "activityName": "Run",
-                "activityType": {"typeKey": "running"},
-                "distance": 10000,
-                "duration": 3600,
-                "averageHR": 155,
-            },
-        )
+        mocker.patch("garmin_cli.mcp_tools.activities.get_activity", return_value=activity)
         server = create_mcp_server(_config())
-        result = _call(server, "activity_get", {"activity_id": 123, "detail": False})
-        assert result["count"] == 1
+        result = _call(server, "activity_get", {"activity_id": activity["activityId"], "detail": True})
         row = result["rows"][0]
-        assert "id" in row
-        assert "max_hr" not in row
-
-    def test_activity_get_detail_returns_running_dynamics(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.mcp_tools.activities.get_activity",
-            return_value={
-                "activityId": 200,
-                "activityType": {"typeKey": "running"},
-                "averageRunningCadenceInStepsPerMinute": 180.0,
-                "avgGroundContactTime": 240,
-                "avgVerticalOscillation": 8.4,
-                "avgVerticalRatio": 6.5,
-                "avgStrideLength": 132.0,
-                "aerobicTrainingEffect": 3.2,
-            },
-        )
-        server = create_mcp_server(_config())
-        result = _call(server, "activity_get", {"activity_id": 200, "detail": True})
-        row = result["rows"][0]
-        assert row["avg_cadence_spm"] == 180.0
-        assert row["avg_ground_contact_time"] == 240
-        assert row["avg_vertical_oscillation"] == 8.4
-        assert row["aerobic_training_effect"] == 3.2
+        assert {key: row[key] for key in expected} == expected
 
     def test_activity_get_detail_returns_union_keys_with_nulls(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
@@ -207,49 +209,6 @@ class TestActivityTools:
         for key in ("avg_power_w", "norm_power_w", "tss", "swolf", "total_strokes"):
             assert key in row
             assert row[key] is None
-
-    def test_activity_get_detail_cycling_returns_power_suite(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.mcp_tools.activities.get_activity",
-            return_value={
-                "activityId": 300,
-                "activityType": {"typeKey": "cycling"},
-                "averagePower": 220.0,
-                "maxPower": 600.0,
-                "normPower": 235.0,
-                "trainingStressScore": 95.0,
-                "intensityFactor": 0.88,
-            },
-        )
-        server = create_mcp_server(_config())
-        result = _call(server, "activity_get", {"activity_id": 300, "detail": True})
-        row = result["rows"][0]
-        assert row["avg_power_w"] == 220.0
-        assert row["norm_power_w"] == 235.0
-        assert row["tss"] == 95.0
-        assert row["intensity_factor"] == 0.88
-
-    def test_activity_get_detail_lap_swim_returns_swim_metrics(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.mcp_tools.activities.get_activity",
-            return_value={
-                "activityId": 400,
-                "activityType": {"typeKey": "lap_swimming"},
-                "avgSwolf": 38,
-                "strokes": 720,
-                "averageStrokeRate": 28.5,
-                "avgStrokeDistance": 1.85,
-            },
-        )
-        server = create_mcp_server(_config())
-        result = _call(server, "activity_get", {"activity_id": 400, "detail": True})
-        row = result["rows"][0]
-        assert row["swolf"] == 38
-        assert row["total_strokes"] == 720
-        assert row["avg_stroke_rate"] == 28.5
-        assert row["distance_per_stroke"] == 1.85
 
     def test_activity_weather(self, mocker: Any) -> None:
 
@@ -291,14 +250,20 @@ class TestActivityTools:
         assert reasons.get("avg_power_w") == "not_applicable_to_sport"
         assert reasons.get("swolf") == "not_applicable_to_sport"
 
-    def test_activity_get_detail_false_omits_manifest(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("sport", "args"),
+        [("running", {"detail": False}), ("weightlifting", {})],
+        ids=["detail_false", "default_unknown_sport"],
+    )
+    def test_activity_get_summary_omits_manifest(self, mocker: Any, sport: str, args: dict[str, bool]) -> None:
+        """detail=False never carries manifest, even for unknown sports."""
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.activities.get_activity",
-            return_value={"activityId": 1, "activityType": {"typeKey": "running"}},
+            return_value={"activityId": 1, "activityType": {"typeKey": sport}},
         )
         server = create_mcp_server(_config())
-        result = _call(server, "activity_get", {"activity_id": 1, "detail": False})
+        result = _call(server, "activity_get", {"activity_id": 1, **args})
         assert "unavailable" not in result
 
     def test_activity_get_multisport_unions_child_manifests(self, mocker: Any) -> None:
@@ -327,37 +292,45 @@ class TestActivityTools:
         leg_indices = {e["leg_index"] for e in result["unavailable"]}
         assert leg_indices == {0, 1, 2}
 
-    def test_activity_get_summary_no_manifest_for_simple_activity(self, mocker: Any) -> None:
-        """detail=False never carries manifest, even for unknown sports."""
+    @pytest.mark.parametrize(
+        ("activity_id", "sport", "laps", "lap_count", "ground_contact_time"),
+        [
+            (
+                123,
+                "running",
+                [
+                    {"duration": 480, "distance": 1000, "averageHR": 162, "avgGroundContactTime": 235},
+                    {"duration": 470, "distance": 1000, "averageHR": 168, "avgGroundContactTime": 230},
+                ],
+                2,
+                235,
+            ),
+            (789, "open_water_swimming", [{"duration": 600, "distance": 1000, "averageHR": 140}], 1, None),
+        ],
+        ids=["running", "open_water_swimming"],
+    )
+    def test_activity_laps_uses_raw_splits(
+        self,
+        mocker: Any,
+        activity_id: int,
+        sport: str,
+        laps: list[dict[str, Any]],
+        lap_count: int,
+        ground_contact_time: int | None,
+    ) -> None:
+        """Running and open_water_swimming route to get_activity_splits (lapDTOs), not typed_splits."""
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch(
             "garmin_cli.mcp_tools.activities.get_activity",
-            return_value={"activityId": 1, "activityType": {"typeKey": "weightlifting"}},
+            return_value={"activityId": activity_id, "activityType": {"typeKey": sport}},
         )
-        server = create_mcp_server(_config())
-        result = _call(server, "activity_get", {"activity_id": 1})
-        assert "unavailable" not in result
-
-    def test_activity_laps_run_uses_raw_splits(self, mocker: Any) -> None:
-        """Running activity routes to get_activity_splits (raw URL)."""
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.mcp_tools.activities.get_activity",
-            return_value={"activityId": 123, "activityType": {"typeKey": "running"}},
-        )
-        splits = mocker.patch(
-            "garmin_cli.services.activities.get_activity_splits",
-            return_value={"lapDTOs": [
-                {"duration": 480, "distance": 1000, "averageHR": 162, "avgGroundContactTime": 235},
-                {"duration": 470, "distance": 1000, "averageHR": 168, "avgGroundContactTime": 230},
-            ]},
-        )
+        splits = mocker.patch("garmin_cli.services.activities.get_activity_splits", return_value={"lapDTOs": laps})
         typed = mocker.patch("garmin_cli.services.activities.get_activity_typed_splits")
         server = create_mcp_server(_config())
-        result = _call(server, "activity_laps", {"activity_id": 123})
-        assert result["count"] == 2
-        assert result["rows"][0]["avg_ground_contact_time"] == 235
-        splits.assert_called_once_with(123)
+        result = _call(server, "activity_laps", {"activity_id": activity_id})
+        assert result["count"] == lap_count
+        assert result["rows"][0]["avg_ground_contact_time"] == ground_contact_time
+        splits.assert_called_once_with(activity_id)
         typed.assert_not_called()
 
     def test_activity_laps_pool_swim_uses_typed_splits(self, mocker: Any) -> None:
@@ -383,28 +356,19 @@ class TestActivityTools:
         typed.assert_called_once_with(456)
         splits.assert_not_called()
 
-    def test_activity_laps_open_water_swim_uses_raw_splits(self, mocker: Any) -> None:
-        """open_water_swimming routes to splits (lapDTOs), not typed_splits."""
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.mcp_tools.activities.get_activity",
-            return_value={"activityId": 789, "activityType": {"typeKey": "open_water_swimming"}},
-        )
-        splits = mocker.patch(
-            "garmin_cli.services.activities.get_activity_splits",
-            return_value={"lapDTOs": [{"duration": 600, "distance": 1000, "averageHR": 140}]},
-        )
-        typed = mocker.patch("garmin_cli.services.activities.get_activity_typed_splits")
-        server = create_mcp_server(_config())
-        result = _call(server, "activity_laps", {"activity_id": 789})
-        assert result["count"] == 1
-        splits.assert_called_once()
-        typed.assert_not_called()
-
-    def test_activity_laps_invalid_id_raises_tool_error(self) -> None:
+    @pytest.mark.parametrize(
+        ("tool", "activity_id"),
+        [
+            ("activity_laps", 0),
+            ("activity_hr_zones", -1),
+            ("activity_detail_metrics", 0),
+            ("activity_metrics_describe", 0),
+        ],
+    )
+    def test_non_positive_activity_id_raises_tool_error(self, tool: str, activity_id: int) -> None:
         server = create_mcp_server(_config())
         with pytest.raises(ToolError, match="positive"):
-            _call(server, "activity_laps", {"activity_id": 0})
+            _call(server, tool, {"activity_id": activity_id})
 
     def test_activity_laps_multisport_fan_out_with_leg_index(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
@@ -455,18 +419,21 @@ class TestActivityTools:
         assert result["rows"][0]["zone"] == 1
         assert result["rows"][4]["zone"] == 5
 
-    def test_activity_hr_zones_empty_returns_zero_count(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("tool", "endpoint", "payload"),
+        [
+            ("activity_hr_zones", "get_activity_hr_in_timezones", []),
+            ("activity_metrics_describe", "get_activity_details", {}),
+        ],
+        ids=["hr_zones", "metrics_describe"],
+    )
+    def test_empty_payload_returns_zero_count(self, mocker: Any, tool: str, endpoint: str, payload: Any) -> None:
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        mocker.patch("garmin_cli.mcp_tools.activities.get_activity_hr_in_timezones", return_value=[])
+        mocker.patch(f"garmin_cli.mcp_tools.activities.{endpoint}", return_value=payload)
         server = create_mcp_server(_config())
-        result = _call(server, "activity_hr_zones", {"activity_id": 1})
+        result = _call(server, tool, {"activity_id": 1})
         assert result["count"] == 0
         assert result["rows"] == []
-
-    def test_activity_hr_zones_invalid_id_raises_tool_error(self) -> None:
-        server = create_mcp_server(_config())
-        with pytest.raises(ToolError, match="positive"):
-            _call(server, "activity_hr_zones", {"activity_id": -1})
 
     def test_activity_metrics_describe_returns_descriptors(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
@@ -482,14 +449,6 @@ class TestActivityTools:
         assert result["count"] == 2
         keys = {row["key"] for row in result["rows"]}
         assert keys == {"directHeartRate", "directPower"}
-
-    def test_activity_metrics_describe_empty(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        mocker.patch("garmin_cli.mcp_tools.activities.get_activity_details", return_value={})
-        server = create_mcp_server(_config())
-        result = _call(server, "activity_metrics_describe", {"activity_id": 1})
-        assert result["count"] == 0
-        assert result["rows"] == []
 
     def test_activity_detail_metrics_pivots_samples(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
@@ -533,16 +492,6 @@ class TestActivityTools:
         server = create_mcp_server(_config())
         with pytest.raises(ToolError, match="Unknown metric"):
             _call(server, "activity_detail_metrics", {"activity_id": 1, "metrics": "nope"})
-
-    def test_activity_detail_metrics_invalid_id(self) -> None:
-        server = create_mcp_server(_config())
-        with pytest.raises(ToolError, match="positive"):
-            _call(server, "activity_detail_metrics", {"activity_id": 0})
-
-    def test_activity_metrics_describe_invalid_id(self) -> None:
-        server = create_mcp_server(_config())
-        with pytest.raises(ToolError, match="positive"):
-            _call(server, "activity_metrics_describe", {"activity_id": 0})
 
 
 def test_activity_laps_pages_large_payload(mocker: Any) -> None:

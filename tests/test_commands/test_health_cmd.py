@@ -1,6 +1,7 @@
 """CLI integration tests for health commands using CliRunner."""
 from __future__ import annotations
 
+import copy
 import json
 from typing import Any
 
@@ -17,20 +18,6 @@ _json_flag_variants = pytest.mark.parametrize(
 
 
 class TestSleepCommand:
-
-    def test_sleep_days_exit_code_0(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands._options.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.health.get_sleep",
-            return_value={"dailySleepDTO": {}},
-        )
-        mocker.patch(
-            "garmin_cli.commands.health.serialize_sleep",
-            return_value=[{"date": "2026-03-11", "score": 80}],
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["health", "sleep", "--days", "1"])
-        assert result.exit_code == 0
 
     def test_relative_range_uses_profile_today_after_login(self, mocker: Any) -> None:
         from datetime import date
@@ -93,7 +80,18 @@ class TestSleepCommand:
         [
             ("activities", ["activity", "list", "--days", "0"]),
             ("workouts", ["workout", "calendar", "--days", "2", "--ahead", "2"]),
+            ("workouts", ["workout", "calendar", "--days", "7", "--ahead", "7"]),
+            ("workouts", ["workout", "calendar", "--from", "2026-01-01", "--to", "2026-04-15"]),
             ("_options", ["health", "sleep", "--days", "91"]),
+            ("_options", ["health", "sleep", "--from", "2026-03-01"]),
+        ],
+        ids=[
+            "activity-list-zero-days",
+            "calendar-days-and-ahead",
+            "calendar-days-and-default-ahead",
+            "calendar-over-90-days",
+            "sleep-over-90-days",
+            "sleep-from-without-to",
         ],
     )
     def test_date_usage_errors_fail_before_login(self, mocker: Any, seam: str, args: list[str]) -> None:
@@ -101,10 +99,10 @@ class TestSleepCommand:
 
         result = CliRunner(mix_stderr=False).invoke(cli, args)
 
-        assert result.exit_code != 0
+        assert result.exit_code == 1
         auth.assert_not_called()
 
-    def test_sleep_json_flag_outputs_json_envelope(self, mocker: Any) -> None:
+    def test_sleep_days_exit_code_0(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands._options.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.health.get_sleep",
@@ -115,28 +113,8 @@ class TestSleepCommand:
             return_value=[{"date": "2026-03-11", "score": 80}],
         )
         runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "health", "sleep", "--days", "1"])
+        result = runner.invoke(cli, ["health", "sleep", "--days", "1"])
         assert result.exit_code == 0
-        parsed = json.loads(result.output)
-        assert parsed["ok"] is True
-        assert "data" in parsed
-        assert "count" in parsed
-        assert parsed["count"] == len(parsed["data"])
-
-    def test_sleep_json_envelope_has_command(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands._options.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.health.get_sleep",
-            return_value={"dailySleepDTO": {}},
-        )
-        mocker.patch(
-            "garmin_cli.commands.health.serialize_sleep",
-            return_value=[{"date": "2026-03-11", "score": 80}],
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "health", "sleep", "--days", "1"])
-        parsed = json.loads(result.output)
-        assert "command" in parsed
 
     def test_sleep_date_flag_single_day(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands._options.ensure_authenticated")
@@ -152,26 +130,12 @@ class TestSleepCommand:
         result = runner.invoke(cli, ["health", "sleep", "--date", "2026-03-11"])
         assert result.exit_code == 0
 
-    def test_sleep_conflict_date_and_days(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands._options.ensure_authenticated")
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(
-            cli, ["health", "sleep", "--date", "2026-03-11", "--days", "7"]
-        )
-        assert result.exit_code != 0
-
     def test_sleep_has_no_ahead_option(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands._options.ensure_authenticated")
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["health", "sleep", "--ahead", "3"])
         assert result.exit_code == 1
         assert "--ahead" in result.stderr
-
-    def test_sleep_from_without_to_fails(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands._options.ensure_authenticated")
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["health", "sleep", "--from", "2026-03-01"])
-        assert result.exit_code != 0
 
     def test_sleep_auth_failure_returns_exit_1(self, mocker: Any) -> None:
         from garmin_cli.exceptions import GarminCliError
@@ -202,87 +166,6 @@ class TestSleepCommand:
         parsed = json.loads(result.output)
         assert parsed["ok"] is False
         assert parsed["error_code"] == "AUTH_MISSING"
-
-    def test_sleep_empty_data_exit_0(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands._options.ensure_authenticated")
-        mocker.patch("garmin_cli.commands.health.get_sleep", return_value={})
-        mocker.patch("garmin_cli.commands.health.serialize_sleep", return_value=[])
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "health", "sleep", "--days", "1"])
-        assert result.exit_code == 0
-        parsed = json.loads(result.output)
-        assert parsed["count"] == 0
-
-
-class TestHrvCommand:
-
-    def test_hrv_json_exit_0(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands._options.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.health.get_hrv",
-            return_value={"hrvSummary": {}},
-        )
-        mocker.patch(
-            "garmin_cli.commands.health.serialize_hrv",
-            return_value=[{"date": "2026-03-11", "weekly_avg": 52}],
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "health", "hrv", "--days", "1"])
-        assert result.exit_code == 0
-
-    def test_hrv_json_envelope_ok_true(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands._options.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.health.get_hrv",
-            return_value={"hrvSummary": {}},
-        )
-        mocker.patch(
-            "garmin_cli.commands.health.serialize_hrv",
-            return_value=[{"date": "2026-03-11", "weekly_avg": 52}],
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "health", "hrv", "--days", "1"])
-        parsed = json.loads(result.output)
-        assert parsed["ok"] is True
-
-    def test_hrv_count_matches_data_length(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands._options.ensure_authenticated")
-        mocker.patch("garmin_cli.commands.health.get_hrv", return_value={})
-        mocker.patch(
-            "garmin_cli.commands.health.serialize_hrv",
-            return_value=[{"date": "d1"}, {"date": "d2"}],
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "health", "hrv", "--days", "2"])
-        parsed = json.loads(result.output)
-        assert parsed["count"] == 2
-
-    def test_hrv_empty_payload_reports_zero_results(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands._options.ensure_authenticated")
-        mocker.patch("garmin_cli.commands.health.get_hrv", return_value={})
-        mocker.patch("garmin_cli.commands.health.serialize_hrv", return_value=[])
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "health", "hrv", "--days", "1"])
-        assert result.exit_code == 0
-        parsed = json.loads(result.output)
-        assert parsed["count"] == 0
-        assert parsed["data"] == []
-
-
-class TestWeightCommand:
-
-    def test_weight_json_exit_0(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands._options.ensure_authenticated")
-        mocker.patch("garmin_cli.commands.health.get_weight", return_value={})
-        mocker.patch(
-            "garmin_cli.commands.health.serialize_weight",
-            return_value=[{"date": "2026-03-11", "weight_kg": 75.0}],
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "health", "weight", "--days", "7"])
-        assert result.exit_code == 0
-        parsed = json.loads(result.output)
-        assert parsed["ok"] is True
 
 
 @pytest.mark.parametrize(
@@ -353,7 +236,15 @@ _RANGE_COMMAND_NAMES = pytest.mark.parametrize(
 )
 
 
-@_RANGE_COMMANDS
+@pytest.mark.parametrize(
+    ("group", "command", "endpoint", "serializer"),
+    [
+        ("health", "sleep", "get_sleep", "serialize_sleep"),
+        ("health", "hrv", "get_hrv", "serialize_hrv"),
+        ("health", "weight", "get_weight", "serialize_weight"),
+        *_RANGE_CASES,
+    ],
+)
 @pytest.mark.parametrize(
     ("json_mode", "days", "rows"),
     [
@@ -375,7 +266,7 @@ def test_range_command_output(
 ) -> None:
     mock_auth = mocker.patch("garmin_cli.commands._options.ensure_authenticated")
     mocker.patch(f"garmin_cli.commands.{group}.{endpoint}", return_value=[])
-    mocker.patch(f"garmin_cli.commands.{group}.{serializer}", return_value=rows)
+    mocker.patch(f"garmin_cli.commands.{group}.{serializer}", return_value=copy.deepcopy(rows))
     args = ["--json"] if json_mode else []
 
     result = CliRunner(mix_stderr=False).invoke(cli, [*args, group, command, "--days", days])
@@ -387,7 +278,36 @@ def test_range_command_output(
         return
     parsed = json.loads(result.output)
     assert parsed["ok"] is True
+    assert parsed["command"] == f"{group} {command}"
     assert parsed["count"] == len(rows)
+    assert parsed["data"] == rows
+
+
+@pytest.mark.parametrize(
+    ("command", "payload", "days", "rows", "count"),
+    [
+        ("sleep", {}, "1", [], 0),
+        ("sleep", {"dailySleepDTO": {}}, "1", [{"date": "2026-03-11", "score": 80}], 1),
+        ("hrv", {"hrvSummary": {}}, "1", [{"date": "2026-03-11", "weekly_avg": 52}], 1),
+        ("hrv", {}, "2", [{"date": "d1"}, {"date": "d2"}], 2),
+        ("hrv", {}, "1", [], 0),
+        ("weight", {}, "7", [{"date": "2026-03-11", "weight_kg": 75.0}], 1),
+    ],
+)
+def test_range_command_accepts_dict_payload(
+    mocker: Any, command: str, payload: dict[str, Any], days: str, rows: list[dict[str, Any]], count: int
+) -> None:
+    mocker.patch("garmin_cli.commands._options.ensure_authenticated")
+    mocker.patch(f"garmin_cli.commands.health.get_{command}", return_value=payload)
+    mocker.patch(f"garmin_cli.commands.health.serialize_{command}", return_value=copy.deepcopy(rows))
+
+    result = CliRunner(mix_stderr=False).invoke(cli, ["--json", "health", command, "--days", days])
+
+    assert result.exit_code == 0
+    parsed = json.loads(result.output)
+    assert parsed["ok"] is True
+    assert parsed["command"] == f"health {command}"
+    assert parsed["count"] == count
     assert parsed["data"] == rows
 
 
@@ -603,24 +523,7 @@ class TestUnexpectedExceptionInJsonMode:
 
 class TestTableOutput:
 
-    def test_sleep_table_output_is_not_json(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands._options.ensure_authenticated")
-        mocker.patch("garmin_cli.commands.health.get_sleep", return_value={})
-        mocker.patch(
-            "garmin_cli.commands.health.serialize_sleep",
-            return_value=[{"date": "2026-03-11", "score": 80, "duration_hours": 7.5}],
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["health", "sleep", "--days", "1"])
-        assert result.exit_code == 0
-        try:
-            json.loads(result.output)
-            is_json = True
-        except (json.JSONDecodeError, ValueError):
-            is_json = False
-        assert not is_json
-
-    def test_sleep_table_output_contains_data(self, mocker: Any) -> None:
+    def test_sleep_table_output_contains_data_and_is_not_json(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands._options.ensure_authenticated")
         mocker.patch("garmin_cli.commands.health.get_sleep", return_value={})
         mocker.patch(
@@ -631,3 +534,5 @@ class TestTableOutput:
         result = runner.invoke(cli, ["health", "sleep", "--days", "1"])
         assert result.exit_code == 0
         assert "2026-03-11" in result.output or "80" in result.output
+        with pytest.raises(json.JSONDecodeError):
+            json.loads(result.output)

@@ -181,74 +181,35 @@ class TestToolRegistration:
 
 
 class TestInputValidation:
-    def _server(self) -> Any:
-        return create_mcp_server(_config())
-
-    def test_invalid_date_format(self) -> None:
-
-        server = self._server()
-        with pytest.raises(ToolError, match="Invalid date format"):
-            _call(server, "health_sleep", {"start_date": "not-a-date", "end_date": "2026-01-07"})
-
-    def test_date_range_exceeds_90_days(self) -> None:
-
-        server = self._server()
-        with pytest.raises(ToolError, match="90 days"):
-            _call(server, "health_sleep", {"start_date": "2026-01-01", "end_date": "2026-06-01"})
-
-    def test_start_after_end(self) -> None:
-
-        server = self._server()
-        with pytest.raises(ToolError, match="must be on or before"):
-            _call(server, "health_sleep", {"start_date": "2026-03-10", "end_date": "2026-03-01"})
-
-    def test_negative_limit(self) -> None:
-
-        server = self._server()
-        with pytest.raises(ToolError, match="limit"):
-            _call(server, "activity_list", {"limit": 0})
-
-    def test_limit_over_100(self) -> None:
-
-        server = self._server()
-        with pytest.raises(ToolError, match="limit"):
-            _call(server, "activity_list", {"limit": 101})
-
-    def test_negative_activity_id(self) -> None:
-
-        server = self._server()
-        with pytest.raises(ToolError, match="positive"):
-            _call(server, "activity_get", {"activity_id": -1})
-
-    def test_zero_activity_id(self) -> None:
-
-        server = self._server()
-        with pytest.raises(ToolError, match="positive"):
-            _call(server, "activity_get", {"activity_id": 0})
-
-    def test_negative_offset(self) -> None:
-
-        server = self._server()
-        with pytest.raises(ToolError, match="offset"):
-            _call(server, "activity_list", {"offset": -1})
+    @pytest.mark.parametrize(
+        ("tool", "args", "match"),
+        [
+            pytest.param(
+                "health_sleep", {"start_date": "not-a-date", "end_date": "2026-01-07"}, "Invalid date format",
+                id="invalid_date_format",
+            ),
+            pytest.param(
+                "health_sleep", {"start_date": "2026-01-01", "end_date": "2026-06-01"}, "90 days",
+                id="date_range_exceeds_90_days",
+            ),
+            pytest.param(
+                "health_sleep", {"start_date": "2026-03-10", "end_date": "2026-03-01"}, "must be on or before",
+                id="start_after_end",
+            ),
+            pytest.param("activity_list", {"limit": 0}, "limit", id="zero_limit"),
+            pytest.param("activity_list", {"limit": 101}, "limit", id="limit_over_100"),
+            pytest.param("activity_get", {"activity_id": -1}, "positive", id="negative_activity_id"),
+            pytest.param("activity_get", {"activity_id": 0}, "positive", id="zero_activity_id"),
+            pytest.param("activity_list", {"offset": -1}, "offset", id="negative_offset"),
+        ],
+    )
+    def test_invalid_input_is_a_tool_error(self, tool: str, args: dict[str, Any], match: str) -> None:
+        server = create_mcp_server(_config())
+        with pytest.raises(ToolError, match=match):
+            _call(server, tool, args)
 
 
 class TestErrorPropagation:
-
-    def test_garmin_cli_error_becomes_tool_error(self, mocker: Any) -> None:
-
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        mocker.patch("garmin_cli.mcp_tools.health.get_sleep", side_effect=GarminCliError(error="Rate limited by Garmin API.", error_code="RATE_LIMITED"))
-        server = create_mcp_server(_config())
-        with pytest.raises(ToolError, match="Rate limited"):
-            _call(server, "health_sleep", {"start_date": "2026-01-01", "end_date": "2026-01-01"})
-
-    def test_auth_missing_includes_login_hint(self, mocker: Any) -> None:
-
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated", side_effect=GarminCliError(error="No usable saved session found", error_code="AUTH_MISSING"))
-        server = create_mcp_server(_config())
-        with pytest.raises(ToolError, match="garmin-cli login"):
-            _call(server, "health_sleep", {"start_date": "2026-01-01", "end_date": "2026-01-01"})
 
     def test_error_text_has_machine_readable_metadata(
         self,
@@ -266,6 +227,7 @@ class TestErrorPropagation:
             _call(server, "health_sleep", {"start_date": "2026-01-01", "end_date": "2026-01-01"})
         payload = json.loads(str(exc_info.value).split(": ", 1)[1])
         assert payload["error_code"] == "RATE_LIMITED"
+        assert payload["message"] == "Rate limited by Garmin API."
         assert payload["category"] == "rate_limit"
         assert "retry" in payload["recovery_hint"].lower()
         assert payload["retry_after_seconds"] == 2
@@ -283,9 +245,16 @@ class TestErrorPropagation:
         payload = json.loads(str(exc_info.value).split(": ", 1)[1])
         assert payload["retry_after_seconds"] == 42
 
-    @pytest.mark.parametrize("code", ["AUTH_MISSING", "AUTH_FAILED"])
-    def test_auth_hint_names_desktop_settings_cli_login_and_mfa(self, mocker: Any, code: str) -> None:
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated", side_effect=GarminCliError(error="no session", error_code=code))
+    @pytest.mark.parametrize(
+        ("error", "code"),
+        [
+            ("no session", "AUTH_MISSING"),
+            ("No usable saved session found", "AUTH_MISSING"),
+            ("no session", "AUTH_FAILED"),
+        ],
+    )
+    def test_auth_hint_names_desktop_settings_cli_login_and_mfa(self, mocker: Any, error: str, code: str) -> None:
+        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated", side_effect=GarminCliError(error=error, error_code=code))
         server = create_mcp_server(_config())
         with pytest.raises(ToolError) as exc_info:
             _call(server, "health_sleep", {"start_date": "2026-01-01", "end_date": "2026-01-01"})
@@ -347,24 +316,29 @@ class TestErrorPropagation:
 class TestEnvelopeShape:
     """All tools must return {"count": N, "rows": [...]}."""
 
-    def test_envelope_has_count_and_rows(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("endpoint", "tool", "args", "expected"),
+        [
+            (
+                "health.get_sleep", "health_sleep", {"start_date": "2026-01-01", "end_date": "2026-01-01"},
+                {"count": 0, "rows": []},
+            ),
+            (
+                "activities.list_activities", "activity_list", {"limit": 10},
+                {"count": 0, "rows": [], "truncated": False},
+            ),
+        ],
+        ids=["health_sleep", "activity_list"],
+    )
+    def test_empty_result_envelope(
+        self, mocker: Any, endpoint: str, tool: str, args: dict[str, Any], expected: dict[str, Any]
+    ) -> None:
 
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        mocker.patch("garmin_cli.mcp_tools.health.get_sleep", return_value=[])
+        mocker.patch(f"garmin_cli.mcp_tools.{endpoint}", return_value=[])
         server = create_mcp_server(_config())
-        result = _call(server, "health_sleep", {"start_date": "2026-01-01", "end_date": "2026-01-01"})
-        assert "count" in result
-        assert "rows" in result
-        assert isinstance(result["rows"], list)
-        assert result["count"] == len(result["rows"])
-
-    def test_empty_result_envelope(self, mocker: Any) -> None:
-
-        mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        mocker.patch("garmin_cli.mcp_tools.activities.list_activities", return_value=[])
-        server = create_mcp_server(_config())
-        result = _call(server, "activity_list", {"limit": 10})
-        assert result == {"count": 0, "rows": [], "truncated": False}
+        result = _call(server, tool, args)
+        assert result == expected
 
 
 class TestConfigPassthrough:

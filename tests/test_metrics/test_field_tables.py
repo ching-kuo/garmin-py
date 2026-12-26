@@ -15,9 +15,10 @@ class TestResolveField:
         entry = FieldEntry("k", (("a",),))
         assert resolve_field(entry, {"a": 5}) == 5
 
-    def test_missing_returns_none(self) -> None:
+    @pytest.mark.parametrize("item", [{}, {"a": None}], ids=["missing", "explicit-none"])
+    def test_missing_returns_none(self, item: dict[str, Any]) -> None:
         entry = FieldEntry("k", (("a",),))
-        assert resolve_field(entry, {}) is None
+        assert resolve_field(entry, item) is None
 
     def test_precedence_first_non_none_wins(self) -> None:
         entry = FieldEntry("k", (("a",), ("b",)))
@@ -26,10 +27,6 @@ class TestResolveField:
     def test_precedence_falls_through_on_none(self) -> None:
         entry = FieldEntry("k", (("a",), ("b",)))
         assert resolve_field(entry, {"a": None, "b": 2}) == 2
-
-    def test_explicit_none_is_treated_as_absent(self) -> None:
-        entry = FieldEntry("k", (("a",),))
-        assert resolve_field(entry, {"a": None}) is None
 
     def test_nested_path_walk(self) -> None:
         entry = FieldEntry("k", (("a", "b", "c"),))

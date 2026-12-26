@@ -40,26 +40,22 @@ class TestCliConfig:
 
 
 class TestLoadConfig:
-    def test_load_config_reads_email_from_env(self, monkeypatch: Any) -> None:
-        monkeypatch.setenv("GARMIN_EMAIL", "env@test.com")
-        monkeypatch.delenv("GARMIN_PASSWORD", raising=False)
-        monkeypatch.delenv("GARMIN_HOME", raising=False)
+    @pytest.mark.parametrize(
+        ("name", "value", "field"),
+        [
+            ("GARMIN_EMAIL", "env@test.com", "email"),
+            ("GARMIN_PASSWORD", "envpass", "password"),
+            ("GARMIN_HOME", "/env/garmin", "garth_home"),
+        ],
+    )
+    def test_load_config_reads_single_env_var(
+        self, monkeypatch: Any, name: str, value: str, field: str
+    ) -> None:
+        for other in ("GARMIN_EMAIL", "GARMIN_PASSWORD", "GARMIN_HOME"):
+            monkeypatch.delenv(other, raising=False)
+        monkeypatch.setenv(name, value)
         config = load_config()
-        assert config.email == "env@test.com"
-
-    def test_load_config_reads_password_from_env(self, monkeypatch: Any) -> None:
-        monkeypatch.setenv("GARMIN_PASSWORD", "envpass")
-        monkeypatch.delenv("GARMIN_EMAIL", raising=False)
-        monkeypatch.delenv("GARMIN_HOME", raising=False)
-        config = load_config()
-        assert config.password == "envpass"
-
-    def test_load_config_reads_garmin_home_from_env(self, monkeypatch: Any) -> None:
-        monkeypatch.setenv("GARMIN_HOME", "/env/garmin")
-        monkeypatch.delenv("GARMIN_EMAIL", raising=False)
-        monkeypatch.delenv("GARMIN_PASSWORD", raising=False)
-        config = load_config()
-        assert config.garth_home == "/env/garmin"
+        assert getattr(config, field) == value
 
     def test_load_config_ignores_removed_garth_home_env(self, monkeypatch: Any) -> None:
         monkeypatch.setenv("GARTH_HOME", "/env/garth")

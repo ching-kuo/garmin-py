@@ -281,29 +281,25 @@ class TestSave:
 
 
 class TestTypedWriteWrappers:
-    def test_update_workout_delegates(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    @pytest.mark.parametrize(
+        ("name", "args", "expected_args"),
+        [
+            ("update_workout", (12345, {"workoutName": "Tempo"}), (12345, {"workoutName": "Tempo"})),
+            ("set_activity_name", (12345, "Morning Run"), ("12345", "Morning Run")),
+            ("set_activity_type", (12345, 2, "cycling", 17), ("12345", 2, "cycling", 17)),
+            ("unschedule_workout", (555,), (555,)),
+        ],
+        ids=["update_workout", "set_activity_name", "set_activity_type", "unschedule_workout"],
+    )
+    def test_write_delegates(
+        self, monkeypatch: pytest.MonkeyPatch, name: str, args: tuple[Any, ...], expected_args: tuple[Any, ...]
+    ) -> None:
         client = MagicMock()
         monkeypatch.setattr(backend, "_backend", client)
 
-        backend.update_workout(12345, {"workoutName": "Tempo"})
+        getattr(backend, name)(*args)
 
-        client.update_workout.assert_called_once_with(12345, {"workoutName": "Tempo"})
-
-    def test_set_activity_name_delegates(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        client = MagicMock()
-        monkeypatch.setattr(backend, "_backend", client)
-
-        backend.set_activity_name(12345, "Morning Run")
-
-        client.set_activity_name.assert_called_once_with("12345", "Morning Run")
-
-    def test_set_activity_type_delegates(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        client = MagicMock()
-        monkeypatch.setattr(backend, "_backend", client)
-
-        backend.set_activity_type(12345, 2, "cycling", 17)
-
-        client.set_activity_type.assert_called_once_with("12345", 2, "cycling", 17)
+        getattr(client, name).assert_called_once_with(*expected_args)
 
     def test_get_activity_types_delegates(self, monkeypatch: pytest.MonkeyPatch) -> None:
         client = MagicMock()
@@ -311,14 +307,6 @@ class TestTypedWriteWrappers:
         monkeypatch.setattr(backend, "_backend", client)
 
         assert backend.get_activity_types() == [{"typeKey": "running"}]
-
-    def test_unschedule_workout_delegates(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        client = MagicMock()
-        monkeypatch.setattr(backend, "_backend", client)
-
-        backend.unschedule_workout(555)
-
-        client.unschedule_workout.assert_called_once_with(555)
 
     def test_send_workout_message_posts_upstreams_payload_only(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from garminconnect import Garmin
@@ -381,60 +369,53 @@ class TestResolveHttpTimeout:
 
 
 class TestApplyTimeout:
-    def test_login_calls_apply_timeout(
+    @pytest.mark.parametrize(
+        ("connect", "saved_session"),
+        [
+            (lambda home: backend.login("user@example.com", "secret", garth_home=home), False),
+            (lambda home: backend.login("user@example.com", "secret", garth_home=home), True),
+            (lambda home: backend.resume(home), True),
+        ],
+        ids=["login-empty-home", "login", "resume"],
+    )
+    def test_login_and_resume_call_apply_timeout(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
+        connect: Any,
+        saved_session: bool,
     ) -> None:
         garth_home = tmp_path / "garth"
         garth_home.mkdir(mode=0o700)
+        if saved_session:
+            (garth_home / "garmin_tokens.json").write_text('{"di_token":"abc"}')
         monkeypatch.setattr(backend, "Garmin", _FakeGarmin)
         captured: list[Any] = []
         monkeypatch.setattr(backend, "_apply_timeout", lambda g: captured.append(g))
 
-        backend.login("user@example.com", "secret", garth_home=str(garth_home))
+        connect(str(garth_home))
 
         assert len(captured) == 1
         assert captured[0] is _FakeGarmin.instances[0]
 
-    def test_resume_calls_apply_timeout(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: Path,
+    @pytest.mark.parametrize(
+        ("env_value", "expected"),
+        [(None, 30.0), ("60", 60.0), ("bad", 30.0)],
+        ids=["default", "env-override", "invalid-env"],
+    )
+    def test_apply_timeout_wraps_run_request(
+        self, monkeypatch: pytest.MonkeyPatch, env_value: str | None, expected: float
     ) -> None:
-        garth_home = tmp_path / "garth"
-        garth_home.mkdir(mode=0o700)
-        (garth_home / "garmin_tokens.json").write_text('{"di_token":"abc"}')
-        monkeypatch.setattr(backend, "Garmin", _FakeGarmin)
-        captured: list[Any] = []
-        monkeypatch.setattr(backend, "_apply_timeout", lambda g: captured.append(g))
-
-        backend.resume(str(garth_home))
-
-        assert len(captured) == 1
-        assert captured[0] is _FakeGarmin.instances[0]
-
-    def test_apply_timeout_wraps_run_request_with_default(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.delenv("GARMIN_CLI_HTTP_TIMEOUT", raising=False)
+        if env_value is None:
+            monkeypatch.delenv("GARMIN_CLI_HTTP_TIMEOUT", raising=False)
+        else:
+            monkeypatch.setenv("GARMIN_CLI_HTTP_TIMEOUT", env_value)
         fake_garmin = _FakeGarmin()
         backend._apply_timeout(fake_garmin)  # type: ignore[arg-type]
 
         fake_garmin.client._run_request("GET", "/test")
 
-        assert fake_garmin.client.run_request_kwargs[-1]["timeout"] == 30.0
-
-    def test_apply_timeout_uses_env_override(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("GARMIN_CLI_HTTP_TIMEOUT", "60")
-        fake_garmin = _FakeGarmin()
-        backend._apply_timeout(fake_garmin)  # type: ignore[arg-type]
-
-        fake_garmin.client._run_request("GET", "/test")
-
-        assert fake_garmin.client.run_request_kwargs[-1]["timeout"] == 60.0
+        assert fake_garmin.client.run_request_kwargs[-1]["timeout"] == expected
 
     def test_apply_timeout_does_not_override_explicit_timeout(
         self, monkeypatch: pytest.MonkeyPatch
@@ -446,17 +427,6 @@ class TestApplyTimeout:
         fake_garmin.client._run_request("GET", "/test", timeout=5)
 
         assert fake_garmin.client.run_request_kwargs[-1]["timeout"] == 5
-
-    def test_apply_timeout_invalid_env_falls_back_to_default(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("GARMIN_CLI_HTTP_TIMEOUT", "bad")
-        fake_garmin = _FakeGarmin()
-        backend._apply_timeout(fake_garmin)  # type: ignore[arg-type]
-
-        fake_garmin.client._run_request("GET", "/test")
-
-        assert fake_garmin.client.run_request_kwargs[-1]["timeout"] == 30.0
 
 
 class TestBackendLock:
@@ -504,8 +474,7 @@ class TestBackendLock:
     ) -> None:
         fake = SimpleNamespace(client=_FakeClient())
         monkeypatch.setattr(backend, "_backend", fake)
-        result = backend._require_backend()
-        assert result is fake
+        assert backend._require_backend() is fake
 
     def test_set_backend_updates_both_globals(
         self, monkeypatch: pytest.MonkeyPatch

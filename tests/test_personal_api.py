@@ -152,23 +152,21 @@ class TestTransport:
         assert personal_api._cached is None
         assert [g["token"] for g in http.gets] == ["tok-1", "tok-1"]  # not resent on each retry
 
-    def test_a_token_rejected_twice_points_at_the_key(self, http: FakeHttp) -> None:
-        http.data = lambda _token: _response(401)
+    @pytest.mark.parametrize(
+        ("status", "calls"),
+        [
+            pytest.param(401, (2, 2), id="token-rejected-twice"),
+            pytest.param(403, (1, 1), id="forbidden-read-without-re-exchange"),
+        ],
+    )
+    def test_a_refused_read_points_at_the_key(self, http: FakeHttp, status: int, calls: tuple[int, int]) -> None:
+        http.data = lambda _token: _response(status)
 
         with pytest.raises(GarminCliError) as exc_info:
             _request()
 
         assert (exc_info.value.error_code, exc_info.value.api_key_rejected) == ("AUTH_FAILED", True)
-        assert (len(http.posts), len(http.gets)) == (2, 2)
-
-    def test_a_forbidden_read_points_at_the_key_without_re_exchange(self, http: FakeHttp) -> None:
-        http.data = lambda _token: _response(403)
-
-        with pytest.raises(GarminCliError) as exc_info:
-            _request()
-
-        assert (exc_info.value.error_code, exc_info.value.api_key_rejected) == ("AUTH_FAILED", True)
-        assert (len(http.posts), len(http.gets)) == (1, 1)
+        assert (len(http.posts), len(http.gets)) == calls
 
     def test_a_non_json_body_is_a_server_error(self, http: FakeHttp) -> None:
         http.data = lambda _token: _response(200, b"<html>maintenance</html>")

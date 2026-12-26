@@ -52,14 +52,33 @@ def _run_login(
 
 class TestLoginCommand:
 
-    def test_prompts_go_to_stderr_only(self, mocker: Any, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("typed", ["secretpassword", "password"])
+    def test_prompts_go_to_stderr_only(self, mocker: Any, tmp_path: Path, typed: str) -> None:
         result, _ = _run_login(
-            ["login"], mocker, input="user@example.com\nsecretpassword\n", tmp_path=tmp_path
+            ["login"], mocker, input=f"user@example.com\n{typed}\n", tmp_path=tmp_path
         )
-        assert result.exit_code == 0, result.stderr
         assert "Email: " in result.stderr
         assert "Password: " in result.stderr
+        assert "Email:" not in result.stdout
+
+    @pytest.mark.parametrize("typed", ["secretpassword", "password123"])
+    def test_login_saves_session_and_reports_success(
+        self, mocker: Any, tmp_path: Path, typed: str
+    ) -> None:
+        garth_dir = tmp_path / "garth"
+        assert not garth_dir.exists()
+        result, mock_garth = _run_login(
+            ["login"], mocker, input=f"user@example.com\n{typed}\n", tmp_path=tmp_path
+        )
+        assert result.exit_code == 0, result.stderr
         assert result.stdout.startswith("Login successful.")
+        mock_garth.login.assert_called_once_with(
+            "user@example.com",
+            typed,
+            garth_home=str(garth_dir),
+            prompt_mfa=ANY,
+        )
+        assert garth_dir.exists()
 
     def test_csv_output_never_prompts(self, mocker: Any, tmp_path: Path) -> None:
         result, mock_garth = _run_login(
@@ -75,100 +94,19 @@ class TestLoginCommand:
         assert "Interrupted." in result.stderr
         mock_garth.login.assert_not_called()
 
-    def test_login_exits_zero_on_success(self, mocker: Any, tmp_path: Path) -> None:
-        result, _ = _run_login(
-            ["login"],
-            mocker,
-            input="user@example.com\npassword123\n",
-            tmp_path=tmp_path,
-        )
-        assert result.exit_code == 0
-
-    def test_login_calls_garth_login_with_email_and_password(
-        self, mocker: Any, tmp_path: Path
-    ) -> None:
-        result, mock_garth = _run_login(
-            ["login"],
-            mocker,
-            input="user@example.com\nsecretpassword\n",
-            tmp_path=tmp_path,
-        )
-        mock_garth.login.assert_called_once_with(
-            "user@example.com",
-            "secretpassword",
-            garth_home=str(tmp_path / "garth"),
-            prompt_mfa=ANY,
-        )
-
-    def test_login_creates_garth_home_directory(
-        self, mocker: Any, tmp_path: Path
-    ) -> None:
-        garth_dir = tmp_path / "garth"
-        assert not garth_dir.exists()
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
-        runner = CliRunner(mix_stderr=False)
-        runner.invoke(
-            cli,
-            ["--garmin-home", str(garth_dir), "login"],
-            input="user@example.com\nsecretpassword\n",
-            catch_exceptions=False,
-        )
-        assert garth_dir.exists()
-
-    def test_login_success_outputs_success_message(
-        self, mocker: Any, tmp_path: Path
-    ) -> None:
-        result, _ = _run_login(
-            ["login"],
-            mocker,
-            input="user@example.com\nsecretpassword\n",
-            tmp_path=tmp_path,
-        )
-        output = result.output.lower()
-        assert "success" in output or "logged in" in output or "saved" in output
-
-    def test_login_prompts_for_email(self, mocker: Any, tmp_path: Path) -> None:
-        result, _ = _run_login(
-            ["login"],
-            mocker,
-            input="user@example.com\npassword\n",
-            tmp_path=tmp_path,
-        )
-        assert "email" in result.stderr.lower()
-        assert "Email:" not in result.stdout  # prompts never pollute stdout
-
-    def test_login_prompts_for_password(self, mocker: Any, tmp_path: Path) -> None:
-        result, _ = _run_login(
-            ["login"],
-            mocker,
-            input="user@example.com\npassword\n",
-            tmp_path=tmp_path,
-        )
-        assert "password" in result.stderr.lower()
-
     def test_login_accepts_email_and_password_as_options(
         self, mocker: Any, tmp_path: Path
     ) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
-        garth_dir = str(tmp_path / "garth")
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(
-            cli,
-            [
-                "--garmin-home", garth_dir,
-                "login",
-                "--email", "cli@example.com",
-                "--password", "clipass",
-            ],
-            catch_exceptions=False,
+        result, mock_garth = _run_login(
+            ["login", "--email", "cli@example.com", "--password", "clipass"],
+            mocker,
+            tmp_path=tmp_path,
         )
         assert result.exit_code == 0
         mock_garth.login.assert_called_once_with(
             "cli@example.com",
             "clipass",
-            garth_home=garth_dir,
+            garth_home=str(tmp_path / "garth"),
             prompt_mfa=ANY,
         )
 
@@ -204,6 +142,12 @@ class TestLoginCommand:
 
         assert result.exit_code == 0
         assert stat.S_IMODE(garth_dir.stat().st_mode) == 0o700
+        mock_garth.login.assert_called_once_with(
+            "cli@example.com",
+            "clipass",
+            garth_home=str(garth_dir),
+            prompt_mfa=ANY,
+        )
         mock_garth.save.assert_called_once_with(str(garth_dir), mock_garth.login.return_value)
 
     def test_login_rejects_symlink_garth_home(
@@ -335,21 +279,6 @@ class TestLoginCommandFailure:
             tmp_path=tmp_path,
         )
         assert result.exit_code == 1
-
-    def test_login_failure_outputs_error_message(
-        self, mocker: Any, tmp_path: Path
-    ) -> None:
-        mock_garth = MagicMock()
-        mock_garth.login.side_effect = Exception("invalid credentials")
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
-        garth_dir = str(tmp_path / "garth")
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(
-            cli,
-            ["--garmin-home", garth_dir, "login"],
-            input="user@example.com\nwrongpassword\n",
-            catch_exceptions=False,
-        )
         combined = result.output + (result.stderr if hasattr(result, "stderr") and result.stderr else "")
         assert combined.strip() != ""
 
@@ -372,24 +301,6 @@ class TestLoginCommandFailure:
         assert result.exit_code == 1
         parsed = json.loads(result.output)
         assert parsed["ok"] is False
-
-    def test_login_failure_json_has_auth_failed_error_code(
-        self, mocker: Any, tmp_path: Path
-    ) -> None:
-        mock_garth = MagicMock()
-        mock_garth.login.side_effect = Exception("invalid credentials")
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
-        garth_dir = str(tmp_path / "garth")
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(
-            cli,
-            [
-                "--json", "--garmin-home", garth_dir, "login",
-                "--email", "user@example.com", "--password", "wrongpassword",
-            ],
-            catch_exceptions=False,
-        )
-        parsed = json.loads(result.output)
         assert parsed["error_code"] == "AUTH_FAILED"
 
     def test_login_failure_json_command_never_echoes_option_values(
@@ -420,21 +331,6 @@ class TestLoginCommandFailure:
 
 class TestLoginStatusLoggedIn:
 
-    def test_status_exits_zero_when_session_valid(
-        self, mocker: Any, tmp_path: Path
-    ) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(
-            cli,
-            ["--garmin-home", str(garth_dir), "login", "status"],
-            catch_exceptions=False,
-        )
-        assert result.exit_code == 0
-
     def test_status_shows_logged_in_message(
         self, mocker: Any, tmp_path: Path
     ) -> None:
@@ -448,25 +344,9 @@ class TestLoginStatusLoggedIn:
             ["--garmin-home", str(garth_dir), "login", "status"],
             catch_exceptions=False,
         )
+        assert result.exit_code == 0
         output = result.output.lower()
         assert "logged in" in output or "authenticated" in output or "active" in output
-
-    def test_status_json_mode_ok_true_when_logged_in(
-        self, mocker: Any, tmp_path: Path
-    ) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(
-            cli,
-            ["--json", "--garmin-home", str(garth_dir), "login", "status"],
-            catch_exceptions=False,
-        )
-        assert result.exit_code == 0
-        parsed = json.loads(result.output)
-        assert parsed["ok"] is True
 
     def test_status_leaf_format_overrides_group_json(self, mocker: Any, tmp_path: Path) -> None:
         mocker.patch("garmin_cli.commands.login.garth", MagicMock())
@@ -532,11 +412,14 @@ class TestLoginStatusLoggedIn:
             ["--json", "--garmin-home", str(garth_dir), "login", "status"],
             catch_exceptions=False,
         )
+        assert result.exit_code == 0
         parsed = json.loads(result.output)
+        assert parsed["ok"] is True
         data = parsed.get("data", [])
         assert len(data) > 0
         assert "authenticated" in data[0]
         assert data[0]["authenticated"] is True
+        assert "garmin_home" in data[0]
 
     def test_status_json_mode_marks_expired_session_unauthenticated(
         self, mocker: Any, tmp_path: Path
@@ -599,20 +482,6 @@ class TestLoginStatusNotLoggedIn:
             catch_exceptions=False,
         )
         assert result.exit_code == 0
-
-    def test_status_shows_not_logged_in_message_when_no_session(
-        self, mocker: Any, tmp_path: Path
-    ) -> None:
-        mock_garth = MagicMock()
-        mock_garth.resume.side_effect = FileNotFoundError("no session")
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
-        garth_dir = tmp_path / "no_garth"
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(
-            cli,
-            ["--garmin-home", str(garth_dir), "login", "status"],
-            catch_exceptions=False,
-        )
         output = result.output.lower()
         assert (
             "not logged in" in output
@@ -639,21 +508,3 @@ class TestLoginStatusNotLoggedIn:
         data = parsed.get("data", [])
         assert len(data) > 0
         assert data[0]["authenticated"] is False
-
-    def test_status_json_mode_shows_garmin_home(
-        self, mocker: Any, tmp_path: Path
-    ) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(
-            cli,
-            ["--json", "--garmin-home", str(garth_dir), "login", "status"],
-            catch_exceptions=False,
-        )
-        parsed = json.loads(result.output)
-        data = parsed.get("data", [])
-        assert len(data) > 0
-        assert "garmin_home" in data[0]

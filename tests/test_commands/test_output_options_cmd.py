@@ -48,16 +48,19 @@ def test_leaf_output_options_override_global(
         assert result.stdout.splitlines()[1].startswith("2026-03-11,")
 
 
-def test_leaf_json_error_uses_envelope(mocker: Any) -> None:
+@pytest.mark.parametrize("prog_name", [None, "python -m garmin_cli"])
+def test_leaf_json_error_uses_envelope_whatever_the_program_name(mocker: Any, prog_name: str | None) -> None:
     mocker.patch(
         "garmin_cli.commands.activities.ensure_authenticated",
         side_effect=GarminCliError(error="no session", error_code="AUTH_MISSING"),
     )
 
-    result = CliRunner(mix_stderr=False).invoke(cli, ["activity", "list", "--json"])
+    result = CliRunner(mix_stderr=False).invoke(cli, ["activity", "list", "--json"], prog_name=prog_name)
 
     assert result.exit_code == 1
-    assert json.loads(result.stdout)["error_code"] == "AUTH_MISSING"
+    envelope = json.loads(result.stdout)
+    assert envelope["error_code"] == "AUTH_MISSING"
+    assert envelope["command"] == "activity list"
 
 
 def test_option_value_equal_to_json_flag_is_not_the_flag(mocker: Any) -> None:
@@ -160,19 +163,6 @@ def test_nested_parse_error_deepest_level_wins_and_is_labeled(mocker: Any) -> No
 
     result = CliRunner(mix_stderr=False).invoke(cli, ["login", "--json", "status", "--bogus"])
     assert json.loads(result.stdout)["command"] == "login status"
-
-
-def test_command_label_ignores_program_name(mocker: Any) -> None:
-    mocker.patch(
-        "garmin_cli.commands.activities.ensure_authenticated",
-        side_effect=GarminCliError(error="no session", error_code="AUTH_MISSING"),
-    )
-
-    result = CliRunner(mix_stderr=False).invoke(
-        cli, ["activity", "list", "--json"], prog_name="python -m garmin_cli"
-    )
-
-    assert json.loads(result.stdout)["command"] == "activity list"
 
 
 def test_reused_obj_does_not_leak_previous_state(mocker: Any) -> None:

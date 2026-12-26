@@ -1,6 +1,7 @@
 """CLI integration tests for workout write commands: create, update, delete, schedule, unschedule."""
 from __future__ import annotations
 
+import copy
 import json
 from datetime import date
 from typing import Any
@@ -99,26 +100,6 @@ class TestWorkoutCreateCommand:
         assert json.loads(result.stdout)["error_code"] == "INVALID_INPUT"
         create.assert_not_called()
 
-    def test_create_exit_code_0(self, mocker: Any, tmp_path: Any) -> None:
-        mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.workouts.read_workout_input",
-            return_value=_SAMPLE_WORKOUT_PAYLOAD,
-        )
-        mocker.patch(
-            "garmin_cli.commands.workouts.validate_workout_input",
-            return_value=[],
-        )
-        mocker.patch(
-            "garmin_cli.commands.workouts.create_workout",
-            return_value=_SAMPLE_CREATED_WORKOUT,
-        )
-        runner = CliRunner(mix_stderr=False)
-        f = tmp_path / "workout.json"
-        f.write_text(json.dumps(_SAMPLE_WORKOUT_PAYLOAD))
-        result = runner.invoke(cli, ["--json", "workout", "create", str(f)])
-        assert result.exit_code == 0
-
     def test_create_json_ok_true(self, mocker: Any, tmp_path: Any) -> None:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mocker.patch(
@@ -137,8 +118,11 @@ class TestWorkoutCreateCommand:
         f = tmp_path / "workout.json"
         f.write_text(json.dumps(_SAMPLE_WORKOUT_PAYLOAD))
         result = runner.invoke(cli, ["--json", "workout", "create", str(f)])
+        assert result.exit_code == 0
         parsed = json.loads(result.output)
         assert parsed["ok"] is True
+        row = parsed["data"][0]
+        assert "id" in row or "workoutId" in row
 
     def test_create_calls_build_garmin_payload_and_passes_result_to_create_workout(
         self, mocker: Any, tmp_path: Any
@@ -235,28 +219,6 @@ class TestWorkoutCreateCommand:
         result = runner.invoke(cli, ["workout", "create", str(f)])
         assert result.exit_code == 1
 
-    def test_create_response_has_id(self, mocker: Any, tmp_path: Any) -> None:
-        mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.workouts.read_workout_input",
-            return_value=_SAMPLE_WORKOUT_PAYLOAD,
-        )
-        mocker.patch(
-            "garmin_cli.commands.workouts.validate_workout_input",
-            return_value=[],
-        )
-        mocker.patch(
-            "garmin_cli.commands.workouts.create_workout",
-            return_value=_SAMPLE_CREATED_WORKOUT,
-        )
-        runner = CliRunner(mix_stderr=False)
-        f = tmp_path / "workout.json"
-        f.write_text(json.dumps(_SAMPLE_WORKOUT_PAYLOAD))
-        result = runner.invoke(cli, ["--json", "workout", "create", str(f)])
-        parsed = json.loads(result.output)
-        row = parsed["data"][0]
-        assert "id" in row or "workoutId" in row
-
     def test_create_auth_failure_exit_1(self, mocker: Any, tmp_path: Any) -> None:
         mocker.patch(
             "garmin_cli.commands.workouts.ensure_authenticated",
@@ -277,7 +239,7 @@ class TestWorkoutUpdateCommand:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.workouts.get_workout",
-            return_value=_SAMPLE_EXISTING_WORKOUT,
+            return_value=copy.deepcopy(_SAMPLE_EXISTING_WORKOUT),
         )
         update = mocker.patch("garmin_cli.commands.workouts.update_workout")
         f = tmp_path / "update.json"
@@ -294,7 +256,7 @@ class TestWorkoutUpdateCommand:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.workouts.get_workout",
-            return_value={**_SAMPLE_EXISTING_WORKOUT, "workoutId": "12345"},
+            return_value={**copy.deepcopy(_SAMPLE_EXISTING_WORKOUT), "workoutId": "12345"},
         )
         update = mocker.patch("garmin_cli.commands.workouts.update_workout")
         f = tmp_path / "update.json"
@@ -316,7 +278,7 @@ class TestWorkoutUpdateCommand:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.workouts.get_workout",
-            return_value={**_SAMPLE_EXISTING_WORKOUT, "workoutSegments": [{"segmentOrder": 1}, {"segmentOrder": 2}]},
+            return_value={**copy.deepcopy(_SAMPLE_EXISTING_WORKOUT), "workoutSegments": [{"segmentOrder": 1}, {"segmentOrder": 2}]},
         )
         update = mocker.patch("garmin_cli.commands.workouts.update_workout")
         f = tmp_path / "update.json"
@@ -327,11 +289,11 @@ class TestWorkoutUpdateCommand:
         assert "2 segments" in result.output + result.stderr
         update.assert_not_called()
 
-    def test_update_exit_code_0(self, mocker: Any, tmp_path: Any) -> None:
+    def test_update_json_ok_true(self, mocker: Any, tmp_path: Any) -> None:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mocker.patch(
+        mock_get = mocker.patch(
             "garmin_cli.commands.workouts.get_workout",
-            return_value=_SAMPLE_EXISTING_WORKOUT,
+            return_value=copy.deepcopy(_SAMPLE_EXISTING_WORKOUT),
         )
         mocker.patch(
             "garmin_cli.commands.workouts.read_workout_input",
@@ -341,11 +303,12 @@ class TestWorkoutUpdateCommand:
             "garmin_cli.commands.workouts.validate_workout_input",
             return_value=[],
         )
+        merged = {**_SAMPLE_EXISTING_WORKOUT, "workoutName": "New Name"}
         mocker.patch(
             "garmin_cli.commands.workouts.merge_workout_payload",
-            return_value=({**_SAMPLE_EXISTING_WORKOUT, "workoutName": "New Name"}, []),
+            return_value=(copy.deepcopy(merged), []),
         )
-        mocker.patch(
+        mock_update = mocker.patch(
             "garmin_cli.commands.workouts.update_workout",
             return_value=None,
         )
@@ -354,41 +317,16 @@ class TestWorkoutUpdateCommand:
         f.write_text(json.dumps({"name": "New Name"}))
         result = runner.invoke(cli, ["--json", "workout", "update", "12345", str(f)])
         assert result.exit_code == 0
-
-    def test_update_json_ok_true(self, mocker: Any, tmp_path: Any) -> None:
-        mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.workouts.get_workout",
-            return_value=_SAMPLE_EXISTING_WORKOUT,
-        )
-        mocker.patch(
-            "garmin_cli.commands.workouts.read_workout_input",
-            return_value={"name": "New Name"},
-        )
-        mocker.patch(
-            "garmin_cli.commands.workouts.validate_workout_input",
-            return_value=[],
-        )
-        mocker.patch(
-            "garmin_cli.commands.workouts.merge_workout_payload",
-            return_value=({**_SAMPLE_EXISTING_WORKOUT, "workoutName": "New Name"}, []),
-        )
-        mocker.patch(
-            "garmin_cli.commands.workouts.update_workout",
-            return_value=None,
-        )
-        runner = CliRunner(mix_stderr=False)
-        f = tmp_path / "update.json"
-        f.write_text(json.dumps({"name": "New Name"}))
-        result = runner.invoke(cli, ["--json", "workout", "update", "12345", str(f)])
         parsed = json.loads(result.output)
         assert parsed["ok"] is True
+        mock_get.assert_called_once_with("12345")
+        mock_update.assert_called_once_with("12345", merged)
 
     def test_update_calls_get_and_update(self, mocker: Any, tmp_path: Any) -> None:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mock_get = mocker.patch(
             "garmin_cli.commands.workouts.get_workout",
-            return_value=_SAMPLE_EXISTING_WORKOUT,
+            return_value=copy.deepcopy(_SAMPLE_EXISTING_WORKOUT),
         )
         mocker.patch(
             "garmin_cli.commands.workouts.read_workout_input",
@@ -400,7 +338,7 @@ class TestWorkoutUpdateCommand:
         )
         mocker.patch(
             "garmin_cli.commands.workouts.merge_workout_payload",
-            return_value=(_SAMPLE_EXISTING_WORKOUT, []),
+            return_value=(copy.deepcopy(_SAMPLE_EXISTING_WORKOUT), []),
         )
         mock_update = mocker.patch(
             "garmin_cli.commands.workouts.update_workout",
@@ -415,9 +353,9 @@ class TestWorkoutUpdateCommand:
 
     def test_update_emits_warnings_to_stderr(self, mocker: Any, tmp_path: Any) -> None:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mocker.patch(
+        mock_get = mocker.patch(
             "garmin_cli.commands.workouts.get_workout",
-            return_value=_SAMPLE_EXISTING_WORKOUT,
+            return_value=copy.deepcopy(_SAMPLE_EXISTING_WORKOUT),
         )
         mocker.patch(
             "garmin_cli.commands.workouts.read_workout_input",
@@ -429,9 +367,9 @@ class TestWorkoutUpdateCommand:
         )
         mocker.patch(
             "garmin_cli.commands.workouts.merge_workout_payload",
-            return_value=(_SAMPLE_EXISTING_WORKOUT, ["workoutId is read-only and was ignored"]),
+            return_value=(copy.deepcopy(_SAMPLE_EXISTING_WORKOUT), ["workoutId is read-only and was ignored"]),
         )
-        mocker.patch(
+        mock_update = mocker.patch(
             "garmin_cli.commands.workouts.update_workout",
             return_value=None,
         )
@@ -440,6 +378,8 @@ class TestWorkoutUpdateCommand:
         f.write_text(json.dumps({"name": "New Name", "workoutId": 99}))
         result = runner.invoke(cli, ["workout", "update", "12345", str(f)])
         assert "warning" in result.stderr.lower() or "ignored" in result.stderr.lower()
+        mock_get.assert_called_once()
+        mock_update.assert_called_once()
 
     def test_update_invalid_workout_id_exit_1(self, mocker: Any, tmp_path: Any) -> None:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
@@ -469,7 +409,7 @@ class TestWorkoutUpdateCommand:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.workouts.get_workout",
-            return_value=_SAMPLE_EXISTING_WORKOUT,
+            return_value=copy.deepcopy(_SAMPLE_EXISTING_WORKOUT),
         )
         mocker.patch(
             "garmin_cli.commands.workouts.read_workout_input",
@@ -481,7 +421,7 @@ class TestWorkoutUpdateCommand:
         )
         mocker.patch(
             "garmin_cli.commands.workouts.merge_workout_payload",
-            return_value=(_SAMPLE_EXISTING_WORKOUT, []),
+            return_value=(copy.deepcopy(_SAMPLE_EXISTING_WORKOUT), []),
         )
         mocker.patch(
             "garmin_cli.commands.workouts.update_workout",
@@ -497,7 +437,7 @@ class TestWorkoutUpdateCommand:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.workouts.get_workout",
-            return_value=_SAMPLE_EXISTING_WORKOUT,
+            return_value=copy.deepcopy(_SAMPLE_EXISTING_WORKOUT),
         )
         mocker.patch(
             "garmin_cli.commands.workouts.read_workout_input",
@@ -509,7 +449,7 @@ class TestWorkoutUpdateCommand:
         )
         mocker.patch(
             "garmin_cli.commands.workouts.merge_workout_payload",
-            return_value=(_SAMPLE_EXISTING_WORKOUT, []),
+            return_value=(copy.deepcopy(_SAMPLE_EXISTING_WORKOUT), []),
         )
         mocker.patch(
             "garmin_cli.commands.workouts.update_workout",
@@ -524,47 +464,60 @@ class TestWorkoutUpdateCommand:
         assert result.exit_code == 0
 
 
-class TestWorkoutDeleteCommand:
+class TestWorkoutDeleteAndUnscheduleCommands:
 
-    def test_delete_exit_code_0_with_confirm_flag(self, mocker: Any) -> None:
+    @pytest.mark.parametrize(
+        ("command", "item_id", "prompt"),
+        [
+            ("delete", "12345", "Delete workout 12345?"),
+            ("unschedule", "555", "Unschedule workout schedule 555?"),
+        ],
+        ids=["delete", "unschedule"],
+    )
+    def test_confirmation_prompt_shown(self, mocker: Any, command: str, item_id: str, prompt: str) -> None:
+        mocker.patch("garmin_cli.commands._options.stdin_is_tty", return_value=True)
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mocker.patch("garmin_cli.commands.workouts.delete_workout", return_value=None)
+        write = mocker.patch(f"garmin_cli.commands.workouts.{command}_workout", return_value=None)
         runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "workout", "delete", "12345", "--confirm"])
+        result = runner.invoke(cli, ["workout", command, item_id], input="y\n")
+        assert prompt in result.stderr
         assert result.exit_code == 0
+        write.assert_called_once()
+
+    @pytest.mark.parametrize(("command", "item_id"), [("delete", "12345"), ("unschedule", "555")])
+    def test_aborted_on_no_confirmation(self, mocker: Any, command: str, item_id: str) -> None:
+        mocker.patch("garmin_cli.commands._options.stdin_is_tty", return_value=True)
+        auth = mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
+        write = mocker.patch(f"garmin_cli.commands.workouts.{command}_workout", return_value=None)
+        runner = CliRunner(mix_stderr=False)
+        result = runner.invoke(cli, ["workout", command, item_id], input="n\n")
+        assert result.exit_code == 1
+        assert result.stderr.rstrip().endswith("Aborted.")
+        assert write.call_count == 0
+        auth.assert_not_called()
+
+    @pytest.mark.parametrize("command", ["delete", "unschedule"])
+    def test_not_found_exit_1(self, mocker: Any, command: str) -> None:
+        mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
+        mocker.patch(
+            f"garmin_cli.commands.workouts.{command}_workout",
+            side_effect=GarminCliError(error="Not found", error_code="NOT_FOUND"),
+        )
+        runner = CliRunner(mix_stderr=False)
+        result = runner.invoke(cli, ["workout", command, "99999", "--confirm"])
+        assert result.exit_code == 1
+
+
+class TestWorkoutDeleteCommand:
 
     def test_delete_json_ok_true(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mocker.patch("garmin_cli.commands.workouts.delete_workout", return_value=None)
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["--json", "workout", "delete", "12345", "--confirm"])
+        assert result.exit_code == 0
         parsed = json.loads(result.output)
         assert parsed["ok"] is True
-
-    def test_delete_confirmation_prompt_shown(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands._options.stdin_is_tty", return_value=True)
-        mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mock_delete = mocker.patch(
-            "garmin_cli.commands.workouts.delete_workout", return_value=None
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["workout", "delete", "12345"], input="y\n")
-        assert "Delete workout 12345?" in result.stderr
-        assert result.exit_code == 0
-        mock_delete.assert_called_once()
-
-    def test_delete_aborted_on_no_confirmation(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands._options.stdin_is_tty", return_value=True)
-        auth = mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mock_delete = mocker.patch(
-            "garmin_cli.commands.workouts.delete_workout", return_value=None
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["workout", "delete", "12345"], input="n\n")
-        assert result.exit_code == 1
-        assert result.stderr.rstrip().endswith("Aborted.")
-        assert mock_delete.call_count == 0
-        auth.assert_not_called()
 
     def test_delete_json_requires_confirm_without_prompting(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands._options.stdin_is_tty", return_value=True)
@@ -576,16 +529,6 @@ class TestWorkoutDeleteCommand:
         assert json.loads(result.stdout)["error_code"] == "INVALID_INPUT"
         assert "Delete workout" not in result.stderr
         mock_delete.assert_not_called()
-
-    def test_delete_not_found_exit_1(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.workouts.delete_workout",
-            side_effect=GarminCliError(error="Not found", error_code="NOT_FOUND"),
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["workout", "delete", "99999", "--confirm"])
-        assert result.exit_code == 1
 
     def test_delete_invalid_id_exit_1(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
@@ -643,27 +586,6 @@ class TestWorkoutScheduleCommand:
         assert json.loads(result.output)["data"][0]["status"] == "scheduled"
         schedule.assert_called_once_with(12345, date(2026, 4, 1))
 
-    def test_schedule_exit_code_0(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.services.workouts.schedule_workout",
-            return_value=_SAMPLE_SCHEDULE_RESPONSE,
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "workout", "schedule", "12345", "2026-04-01"])
-        assert result.exit_code == 0
-
-    def test_schedule_json_ok_true(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.services.workouts.schedule_workout",
-            return_value=_SAMPLE_SCHEDULE_RESPONSE,
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "workout", "schedule", "12345", "2026-04-01"])
-        parsed = json.loads(result.output)
-        assert parsed["ok"] is True
-
     def test_schedule_passes_correct_date(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mock_schedule = mocker.patch(
@@ -698,7 +620,9 @@ class TestWorkoutScheduleCommand:
         )
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["--json", "workout", "schedule", "12345", "2026-04-01"])
+        assert result.exit_code == 0
         parsed = json.loads(result.output)
+        assert parsed["ok"] is True
         row = parsed["data"][0]
         assert row["workout_schedule_id"] == _SAMPLE_SCHEDULE_RESPONSE["workoutScheduleId"]
         assert "workoutScheduleId" not in row
@@ -706,7 +630,7 @@ class TestWorkoutScheduleCommand:
 
 class TestWorkoutUnscheduleCommand:
 
-    def test_unschedule_exit_code_0_with_confirm_flag(self, mocker: Any) -> None:
+    def test_unschedule_json_ok_true(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mock_unschedule = mocker.patch(
             "garmin_cli.commands.workouts.unschedule_workout", return_value=None
@@ -715,38 +639,9 @@ class TestWorkoutUnscheduleCommand:
         result = runner.invoke(cli, ["--json", "workout", "unschedule", "555", "--confirm"])
         assert result.exit_code == 0
         mock_unschedule.assert_called_once_with("555")
-
-    def test_unschedule_json_ok_true(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mocker.patch("garmin_cli.commands.workouts.unschedule_workout", return_value=None)
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["--json", "workout", "unschedule", "555", "--confirm"])
         parsed = json.loads(result.output)
         assert parsed["ok"] is True
         assert parsed["data"][0]["status"] == "unscheduled"
-
-    def test_unschedule_confirmation_prompt_shown(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands._options.stdin_is_tty", return_value=True)
-        mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mock_unschedule = mocker.patch(
-            "garmin_cli.commands.workouts.unschedule_workout", return_value=None
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["workout", "unschedule", "555"], input="y\n")
-        assert "Unschedule workout schedule 555?" in result.stderr
-        assert result.exit_code == 0
-        mock_unschedule.assert_called_once()
-
-    def test_unschedule_aborted_on_no_confirmation(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands._options.stdin_is_tty", return_value=True)
-        mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mock_unschedule = mocker.patch(
-            "garmin_cli.commands.workouts.unschedule_workout", return_value=None
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["workout", "unschedule", "555"], input="n\n")
-        assert result.exit_code == 1
-        assert mock_unschedule.call_count == 0
 
     @pytest.mark.parametrize(
         ("args", "tty"),
@@ -778,16 +673,6 @@ class TestWorkoutUnscheduleCommand:
         )
         assert result.exit_code == 0
         unschedule.assert_called_once_with("555")
-
-    def test_unschedule_not_found_exit_1(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.workouts.unschedule_workout",
-            side_effect=GarminCliError(error="Not found", error_code="NOT_FOUND"),
-        )
-        runner = CliRunner(mix_stderr=False)
-        result = runner.invoke(cli, ["workout", "unschedule", "99999", "--confirm"])
-        assert result.exit_code == 1
 
     def test_unschedule_invalid_id_exit_1(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
