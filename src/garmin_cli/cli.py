@@ -4,12 +4,13 @@ from __future__ import annotations
 import importlib
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Any, NoReturn
 
 import click
 
 from garmin_cli import __version__
-from garmin_cli.config import _OUTPUT_FORMATS, PARSED_COMMAND, CliConfig, command_path, load_config
+from garmin_cli.config import _OUTPUT_FORMATS, PARSED_COMMAND, command_path, load_config
 from garmin_cli.exceptions import GarminCliError
 from garmin_cli.mcp_cli import mcp_server_cmd
 from garmin_cli.output import echo_json, make_error_envelope
@@ -250,11 +251,8 @@ def cli(ctx: click.Context, json_output: bool, output_format: str, garmin_home: 
     config = load_config()
     resolved_format = "json" if json_output else output_format
     ctx.ensure_object(dict)
-    ctx.obj["config"] = CliConfig(
-        email=config.email,
-        password=config.password,
-        garth_home=garmin_home or config.garth_home,
-        output_format=resolved_format,
+    ctx.obj["config"] = replace(
+        config, garth_home=garmin_home or config.garth_home, output_format=resolved_format
     )
 
 

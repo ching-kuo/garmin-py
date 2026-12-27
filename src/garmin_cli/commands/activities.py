@@ -105,25 +105,23 @@ def list_cmd(
 ) -> None:
     """List recent activities, optionally filtered by date range."""
     validate_limit(limit)
-    has_date_args = any(x is not None for x in (value_date, days, date_from, date_to))
-    start_date = None
-    end_date = None
-    if has_date_args:
-        start_date, end_date = resolve_after_login(
+    date_range = None
+    if any(x is not None for x in (value_date, days, date_from, date_to)):
+        date_range = resolve_after_login(
             lambda: resolve_click_dates(value_date, days, None, date_from, date_to),
             lambda: ensure_authenticated(ctx.obj["config"]),
         )
     else:
         ensure_authenticated(ctx.obj["config"])
+    start_date, end_date = date_range or (None, None)
     raw = list_activities(
         limit=limit, start=0, activity_type=activity_type, search=search,
         start_date=start_date, end_date=end_date,
     )
     data = serialize_activity_summary(raw)
-    date_range = (start_date, end_date) if start_date is not None else None
     render_output(
         ctx.obj["config"].output_format, "activity list", data, COLUMNS_ACTIVITY_SUMMARY,
-        date_range=date_range,  # type: ignore[arg-type]
+        date_range=date_range,
     )
 
 
@@ -146,25 +144,17 @@ def get_cmd(ctx: click.Context, activity_id: str, detail: bool, include_laps: bo
     raw = get_activity(activity_id)
     data = serialize_activity_detail(raw) if detail else serialize_activity_summary(raw)
 
-    if detail:
-        # CSV uses the stable union schema; tables use sport-aware ordering so
-        # only sport-applicable columns appear (no clutter of empty cells).
-        type_key = activity_type_key(raw)
-        csv_columns = COLUMNS_ACTIVITY_DETAIL
-        table_columns = columns_for_sport(type_key)
-    else:
-        csv_columns = COLUMNS_ACTIVITY_SUMMARY
-        table_columns = COLUMNS_ACTIVITY_SUMMARY
+    # Detail CSV uses the stable union schema; detail tables use sport-aware
+    # ordering so only sport-applicable columns appear (no clutter of empty cells).
+    csv_columns = COLUMNS_ACTIVITY_DETAIL if detail else COLUMNS_ACTIVITY_SUMMARY
+    table_columns = columns_for_sport(activity_type_key(raw)) if detail else COLUMNS_ACTIVITY_SUMMARY
 
     # Detail CSV prints only the activity rows: skip the legs and manifest.
     detail_csv = detail and fmt == "csv"
     children_raw: list[dict[str, Any]] = []
-    child_data: list[dict[str, Any]] = []
     if is_multisport_parent(raw) and not detail_csv:
-        fetched = get_multisport_children(raw)
-        if fetched:
-            children_raw = fetched
-            child_data = serialize_multisport_children(fetched)
+        children_raw = get_multisport_children(raw)
+    child_data = serialize_multisport_children(children_raw) if children_raw else []
 
     laps_rows: list[dict[str, Any]] = []
     laps_profile = None

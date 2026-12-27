@@ -78,7 +78,7 @@ def register_health_tools(mcp: MCPServer, config: CliConfig) -> None:
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     def health_body_battery(start_date: str | None = None, end_date: EndDate = None, days: Days = None) -> Envelope:
-        """Get body battery for a date range (YYYY-MM-DD). Returns date, start_level, end_level, max_level (intraday peak). Fetched in a single ranged call."""
+        """Get body battery for a date range (YYYY-MM-DD). Returns date, start_level, end_level, max_level (intraday peak). Fetched with one request per 31 days."""
         window = _date_window(start_date, end_date, days)
         return _run_tool(config, lambda: get_body_battery_range(*window()), serialize_body_battery)
 
@@ -96,7 +96,7 @@ def register_health_tools(mcp: MCPServer, config: CliConfig) -> None:
 
     @mcp.tool(annotations=ToolAnnotations(read_only_hint=True))
     def health_resting_hr(start_date: str | None = None, end_date: EndDate = None, days: Days = None) -> Envelope:
-        """Get resting heart rate for a date range (YYYY-MM-DD). Returns date, resting_hr (one request for the whole range)."""
+        """Get resting heart rate for a date range (YYYY-MM-DD). Returns date, resting_hr (one request for the whole range, plus one when it has no value for the last date)."""
         window = _date_window(start_date, end_date, days)
         return _run_tool(config, lambda: get_resting_hr_range(*window()), serialize_resting_hr)
 

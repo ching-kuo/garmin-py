@@ -54,8 +54,7 @@ def _apply_timeout(garmin: Garmin) -> None:
     original_run_request = inner_client._run_request.__func__  # type: ignore[attr-defined]
 
     def _patched_run_request(self: Any, method: str, path: str, **kwargs: Any) -> Any:
-        if "timeout" not in kwargs:
-            kwargs["timeout"] = timeout
+        kwargs.setdefault("timeout", timeout)
         return original_run_request(self, method, path, **kwargs)
 
     inner_client._run_request = types.MethodType(_patched_run_request, inner_client)  # type: ignore[method-assign]

@@ -243,14 +243,7 @@ def _collect_daily_range(
 
 def _dates(start: date, end: date) -> list[date]:
     """Every date in ``[start, end]`` ascending; empty when start > end, safe at ``date.max``."""
-    days: list[date] = []
-    day = start
-    while day <= end:
-        days.append(day)
-        if day == end:
-            break
-        day += timedelta(days=1)
-    return days
+    return [start + timedelta(days=offset) for offset in range((end - start).days + 1)]
 
 
 def _fan_out[T](fetch: Callable[[T], Any], items: list[T]) -> list[Any]:

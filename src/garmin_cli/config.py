@@ -45,12 +45,8 @@ class CliConfig:
 
 def load_config() -> CliConfig:
     """Load configuration from environment variables."""
-    email_raw = os.environ.get("GARMIN_EMAIL")
-    password_raw = os.environ.get("GARMIN_PASSWORD")
-    garth_home = os.environ.get("GARMIN_HOME") or DEFAULT_GARMIN_HOME
-
     return CliConfig(
-        email=email_raw if email_raw != "" else None,
-        password=password_raw if password_raw != "" else None,
-        garth_home=garth_home,
+        email=os.environ.get("GARMIN_EMAIL") or None,
+        password=os.environ.get("GARMIN_PASSWORD") or None,
+        garth_home=os.environ.get("GARMIN_HOME") or DEFAULT_GARMIN_HOME,
     )

@@ -155,16 +155,15 @@ def reconcile_plan(
                 row.update(
                     {
                         "state": "ambiguous",
-                        "match_method": None,
                         "match_confidence": "ambiguous",
                         "data_quality": [{"reason": "multiple_date_sport_candidates"}],
                     }
                 )
             elif date.fromisoformat(calendar["date"]) >= today:
                 # Today's workout stays planned until the day has passed.
-                row.update({"state": "planned_future", "match_method": None, "match_confidence": None})
+                row["state"] = "planned_future"
             else:
-                row.update({"state": "skipped", "match_method": None, "match_confidence": None})
+                row["state"] = "skipped"
         if detail == "targets" and row["actual"] is not None:
             activity_id = row["actual"]["activity_id"]
             comparison = (target_comparisons or {}).get(activity_id)

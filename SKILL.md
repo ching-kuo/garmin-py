@@ -100,7 +100,7 @@ garmin-cli --json health hrv --date 2026-03-11
 # Weight -- fields: date, weight_kg, bmi, body_fat_pct
 garmin-cli --json health weight --days 30
 
-# Body battery -- fields: date, start_level, end_level, max_level (intraday peak); single ranged API call
+# Body battery -- fields: date, start_level, end_level, max_level (intraday peak); one request per 31 days
 garmin-cli --json health body-battery --days 7
 
 # Stress -- fields: date, avg_stress, max_stress
@@ -635,10 +635,10 @@ Read tools plus write tools for workouts (`workout_create`, `workout_schedule`, 
 | `health_daily_summary` | `start_date?` or `days?`, `end_date?` | `{count, rows}` — `date`, `total_steps`, `distance_km`, `active_kilocalories`, `floors_ascended`, `floors_descended`, `moderate_intensity_minutes`, `vigorous_intensity_minutes`, `resting_heart_rate` (one request for the whole range) |
 | `health_steps` | `start_date?` or `days?`, `end_date?` | `{count, rows}` — steps, distance, step goal (native range API; one request per 28 days) |
 | `health_intensity_minutes` | `start_date?` or `days?`, `end_date?` | `{count, rows}` — moderate/vigorous minutes, weekly goal (native range API; one request per 31 days) |
-| `health_body_battery` | `start_date?` or `days?`, `end_date?` | `{count, rows}` — `date`, `start_level`, `end_level`, `max_level` (intraday peak); single ranged API call |
+| `health_body_battery` | `start_date?` or `days?`, `end_date?` | `{count, rows}` — `date`, `start_level`, `end_level`, `max_level` (intraday peak); one request per 31 days |
 | `health_stress` | `start_date?` or `days?`, `end_date?` | `{count, rows}` |
 | `health_spo2` | `start_date?` or `days?`, `end_date?` | `{count, rows}` |
-| `health_resting_hr` | `start_date?` or `days?`, `end_date?` | `{count, rows}` (one request for the whole range) |
+| `health_resting_hr` | `start_date?` or `days?`, `end_date?` | `{count, rows}` (one request for the whole range, plus one when it has no value for the last date) |
 | `health_readiness` | `start_date?` or `days?`, `end_date?` | `{count, rows}` — one row per day: `score`/`level` are the morning (`AFTER_WAKEUP_RESET`) score, else the day's latest; `latest_score`/`latest_level` are the day's newest recalculation (one request for the whole range) |
 | `health_training_status` | `date` | `{count, rows}` — training status plus acute/chronic load, ACWR, load tunnel, monthly load-focus buckets and targets, load-balance status |
 | `activity_list` | `limit?`, `offset?`, `activity_type?`, `search?`, `start_date?`, `end_date?` | `{count, rows, truncated, next_offset?}` — newest first; `truncated` is true when a full page came back, then pass `next_offset` as `offset` (the pre-3.0 `start` argument is rejected). `start_date`/`end_date` (YYYY-MM-DD) must be provided together; `activity_type` is a Garmin typeKey (e.g. `running`, `cycling`) |

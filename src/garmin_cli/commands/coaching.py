@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from datetime import datetime
 
 import click
 
@@ -30,7 +30,7 @@ def coach() -> None:
 @click.pass_context
 def snapshot_cmd(
     ctx: click.Context,
-    as_of: Any,
+    as_of: datetime | None,
     baseline_days: int,
     recent_daily_days: int,
     include_extended_daily_baselines: bool,

@@ -82,10 +82,9 @@ def _activity_get_result(activity_id: int, detail: bool = False) -> ActivityGetE
     result = cast(ActivityGetEnvelope, _envelope(rows))
     children: list[dict[str, Any]] = []
     if is_multisport_parent(raw):
-        fetched = get_multisport_children(raw)
-        if fetched:
-            children = fetched
-            result["children"] = serialize_multisport_children(fetched)
+        children = get_multisport_children(raw)
+        if children:
+            result["children"] = serialize_multisport_children(children)
     if detail:
         manifest = build_capability_manifest(raw, rows, children)
         if manifest:
