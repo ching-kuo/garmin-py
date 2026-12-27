@@ -69,9 +69,13 @@ def _in_band(value: float, low: float, high: float, high_inclusive: bool) -> boo
     return low <= value and (value <= high if high_inclusive else value < high)
 
 
-def _boundary_reason(target_type: str) -> str:
+def _boundary_reason(target_type: str, band: dict[str, Any], power_zone_reason: str | None) -> str:
     """Reason for a prescription without numeric bounds."""
-    return "missing_power_zone_boundaries" if target_type == "power" else f"missing_{target_type}_target_boundaries"
+    if target_type != "power":
+        return f"missing_{target_type}_target_boundaries"
+    if power_zone_reason and "zone" in band:
+        return power_zone_reason
+    return "missing_power_zone_boundaries"
 
 
 def _band(
@@ -158,11 +162,7 @@ def compare_interval_completion(
                 **row,
                 "state": "insufficient_data",
                 "in_band": None,
-                "reason": (
-                    power_zone_reason
-                    if power_zone_reason and target_type == "power" and "zone" in target
-                    else _boundary_reason(target_type)
-                ),
+                "reason": _boundary_reason(target_type, target, power_zone_reason),
             })
         elif value is None:
             intervals.append({

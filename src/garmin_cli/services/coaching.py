@@ -134,29 +134,16 @@ def aggregate_activity_load(
         iso = row_date.isocalendar()
         week_start = date.fromisocalendar(iso.year, iso.week, 1)
         sport = row.get("type") if isinstance(row.get("type"), str) else None
-        bucket = weekly.setdefault(
-            (week_start, sport),
-            {
-                "week_start": week_start.isoformat(),
-                "sport": sport,
-                "activity_count": 0,
-                "duration_min": 0,
-                "distance_km": 0,
-                "training_load": 0,
-                "null_training_load_count": 0,
-            },
-        )
-        all_time = by_sport.setdefault(
-            sport,
-            {
-                "sport": sport,
-                "activity_count": 0,
-                "duration_min": 0,
-                "distance_km": 0,
-                "training_load": 0,
-                "null_training_load_count": 0,
-            },
-        )
+        empty = {
+            "sport": sport,
+            "activity_count": 0,
+            "duration_min": 0,
+            "distance_km": 0,
+            "training_load": 0,
+            "null_training_load_count": 0,
+        }
+        bucket = weekly.setdefault((week_start, sport), {"week_start": week_start.isoformat(), **empty})
+        all_time = by_sport.setdefault(sport, empty)
         for summary in (bucket, all_time):
             summary["activity_count"] += 1
             summary["duration_min"] += _finite_number(row.get("duration_min")) or 0

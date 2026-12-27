@@ -8,7 +8,7 @@ import click
 
 from garmin_cli.auth import ensure_authenticated
 from garmin_cli.commands._options import OutputGroup, reject_csv
-from garmin_cli.date_utils import today
+from garmin_cli.date_utils import CLICK_DATE_TYPE, today
 from garmin_cli.output import echo_table, render_output
 from garmin_cli.services.coaching_snapshot import collect_snapshot, validate_snapshot_inputs
 
@@ -20,7 +20,7 @@ def coach() -> None:
 
 @coach.command("snapshot")
 @click.option(
-    "--date", "as_of", type=click.DateTime(formats=["%Y-%m-%d"]), default=None,
+    "--date", "as_of", type=CLICK_DATE_TYPE, default=None,
     help="Snapshot day (default: today).",
 )
 @click.option("--baseline-days", type=int, default=28, show_default=True)

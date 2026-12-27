@@ -39,6 +39,7 @@ from garmin_cli.mcp_tools._shared import (
     ReportSection,
     _authenticated,
     _collect_report_sections,
+    _envelope,
     _parse_date,
     _run_tool,
 )
@@ -138,10 +139,7 @@ def register_misc_tools(mcp: MCPServer, config: CliConfig, *, read_only: bool = 
     def server_doctor(fast: bool = False) -> Envelope:
         """Run non-raising server diagnostics and return one row per check."""
         results = run_checks(config, fast=fast, include_mcp_extra=False, read_only=read_only)
-        return {
-            "count": len(results),
-            "rows": [result.to_row() for result in results],
-        }
+        return _envelope([result.to_row() for result in results])
 
     @mcp.tool(annotations=ToolAnnotations(destructive_hint=True))
     def submit_mfa_code(mfa_code: str) -> SessionStatus:

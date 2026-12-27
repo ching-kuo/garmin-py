@@ -6,7 +6,7 @@ from typing import Any
 
 from garmin_cli import backend as garth
 from garmin_cli.date_utils import today
-from garmin_cli.endpoints._base import _fan_out, _make_request, _make_typed_request
+from garmin_cli.endpoints._base import _fan_out, _make_request, _make_typed_request, _none_if_missing
 from garmin_cli.exceptions import GarminCliError, SessionRequiredError
 from garmin_cli.units import (
     format_pace_seconds,
@@ -36,12 +36,7 @@ def get_heart_rate_zones() -> Any:
 
 def get_power_zones(sport: str) -> Any:
     """Power zone floors and FTP for one Garmin sport key; None when the account has none."""
-    try:
-        return _request(f"/biometric-service/powerZones/sport/{sport}")
-    except GarminCliError as exc:
-        if exc.error_code == "NOT_FOUND":
-            return None
-        raise
+    return _none_if_missing(_request, f"/biometric-service/powerZones/sport/{sport}")
 
 
 def _zone_table(sport: str | None) -> Any:
@@ -93,15 +88,6 @@ def get_latest_vo2max(days_back: int = 30) -> Any:
         f"/metrics-service/metrics/maxmet/daily/{start.isoformat()}/{end.isoformat()}"
     )
     return result if result is not None else []
-
-
-def _optional_ftp(sport: str) -> Any:
-    try:
-        return get_ftp(sport)
-    except GarminCliError as exc:
-        if exc.error_code == "NOT_FOUND":
-            return []
-        raise
 
 
 def _merge_threshold(
@@ -156,8 +142,8 @@ def _normalize_sport(value: Any, fallback: str) -> str:
 
 def get_all_thresholds() -> dict[str, Any]:
     lactate = get_lactate_threshold()
-    cycling_ftp = _optional_ftp("cycling")
-    running_ftp = _optional_ftp("running")
+    cycling_ftp = _none_if_missing(get_ftp, "cycling")
+    running_ftp = _none_if_missing(get_ftp, "running")
 
     thresholds_by_sport: dict[str, dict[str, Any]] = {}
 

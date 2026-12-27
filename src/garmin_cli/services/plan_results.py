@@ -26,11 +26,5 @@ def write_result(
 
 def invalid_plan_result(errors: list[str]) -> dict[str, Any]:
     """The no-op result for a plan that failed validation with *errors*."""
-    return {
-        "complete": False,
-        "outcome": "no_op",
-        "operations": [],
-        "errors": [{"error_code": "INVALID_INPUT", "message": error} for error in errors],
-        "conflicts": [],
-        "summary": {},
-    }
+    invalid = [{"error_code": "INVALID_INPUT", "message": error} for error in errors]
+    return {**write_result("no_op", errors=invalid), "summary": {}}

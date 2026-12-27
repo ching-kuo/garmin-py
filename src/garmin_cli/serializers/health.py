@@ -166,9 +166,7 @@ def serialize_hrv(raw: Any) -> list[dict[str, Any]]:
 
     range_items = raw.get("hrvSummaries")
     if isinstance(range_items, list):
-        return _HRV_TABLE.project_all(
-            [item for item in range_items if isinstance(item, dict)]
-        )
+        return _HRV_TABLE.project_all(_listify(range_items))
 
     summary = raw.get("hrvSummary")
     if not isinstance(summary, dict) or not summary:

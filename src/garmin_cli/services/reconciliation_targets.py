@@ -334,11 +334,7 @@ def compare_activity_targets(
         if bounds is None:
             # The prescription itself has no numeric bounds, which is a
             # different failure than absent sensor data.
-            reason = (
-                power_reason
-                if power_reason and target_type == "power" and "zone" in band
-                else _boundary_reason(target_type)
-            )
+            reason = _boundary_reason(target_type, band, power_reason)
             targets.append(_band_result(spec, [], None, quality="unavailable", missing_reason=reason))
             continue
         lap_values = _lap_values(laps, spec)

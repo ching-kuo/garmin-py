@@ -255,25 +255,23 @@ def _collect_report_sections(
         for _, fetch, serialize in specs:
             futures.append(pool.submit(_fetch_section_rows, fetch, serialize))
         for (name, _, _), future in zip(specs, futures, strict=True):
-                try:
-                    rows = future.result()
-                except SessionRequiredError:
-                    # Key-only mode: the Personal API key does not serve this section.
-                    sections[name] = []
-                    unavailable.append({"section": name, "reason": "requires_session"})
-                    continue
-                except GarminCliError as exc:
-                    # Only NOT_FOUND (no data for that window) is a per-section
-                    # gap. Every other error -- auth, rate limiting,
-                    # server/network, bad input, or any future/unknown code --
-                    # fails the whole snapshot, which would otherwise be
-                    # silently partial and untrustworthy.
-                    if exc.error_code != "NOT_FOUND":
-                        raise
-                    sections[name] = []
-                    unavailable.append({"section": name, "reason": "not_found"})
-                    continue
-                sections[name] = rows
-                if not rows:
-                    unavailable.append({"section": name, "reason": "no_data"})
+            rows: list[dict[str, Any]] = []
+            reason = "no_data"
+            try:
+                rows = future.result()
+            except SessionRequiredError:
+                # Key-only mode: the Personal API key does not serve this section.
+                reason = "requires_session"
+            except GarminCliError as exc:
+                # Only NOT_FOUND (no data for that window) is a per-section
+                # gap. Every other error -- auth, rate limiting,
+                # server/network, bad input, or any future/unknown code --
+                # fails the whole snapshot, which would otherwise be
+                # silently partial and untrustworthy.
+                if exc.error_code != "NOT_FOUND":
+                    raise
+                reason = "not_found"
+            sections[name] = rows
+            if not rows:
+                unavailable.append({"section": name, "reason": reason})
     return sections, unavailable

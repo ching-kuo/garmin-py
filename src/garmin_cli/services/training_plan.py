@@ -361,23 +361,14 @@ def preview_training_plan(
         )
     for removal in plan.get("removals", []):
         source = schedules.get(removal["schedule_id"])
-        if source is None:
-            # Already gone: the desired end state, so reapply stays a no-op.
-            operations.append(
-                {
-                    "action": "unschedule",
-                    "state": "no_op",
-                    "source_schedule_id": removal["schedule_id"],
-                    "date": removal["expected_date"],
-                }
-            )
-        elif source.get("date") != removal["expected_date"]:
+        if source is not None and source.get("date") != removal["expected_date"]:
             conflicts.append({"schedule_id": str(removal["schedule_id"]), "reason": "source_schedule_changed"})
         else:
             operations.append(
                 {
                     "action": "unschedule",
-                    "state": "planned",
+                    # Already gone is the desired end state, so reapply stays a no-op.
+                    "state": "no_op" if source is None else "planned",
                     "source_schedule_id": removal["schedule_id"],
                     "date": removal["expected_date"],
                 }

@@ -161,10 +161,7 @@ def serialize_race_predictions(raw: Any) -> list[dict[str, Any]]:
 def serialize_personal_records(raw: Any) -> list[dict[str, Any]]:
     # The live endpoint returns a flat list; anything else (None, a wrapper
     # dict, an error body) must yield zero rows, not one all-null row.
-    items = raw if isinstance(raw, list) else []
-    return _PERSONAL_RECORDS_TABLE.project_all(
-        [item for item in items if isinstance(item, dict)]
-    )
+    return _PERSONAL_RECORDS_TABLE.project_all(_listify(raw) if isinstance(raw, list) else [])
 
 
 def serialize_endurance_score(raw: Any) -> list[dict[str, Any]]:

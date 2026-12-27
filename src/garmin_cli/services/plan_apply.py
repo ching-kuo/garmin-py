@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import date
+from functools import partial
 from typing import Any
 
-from garmin_cli.endpoints._base import _fan_out
+from garmin_cli.endpoints._base import _fan_out, _none_if_missing
 from garmin_cli.endpoints.workouts import (
     create_workout,
     delete_workout,
@@ -57,20 +58,12 @@ def calendar_with_projections(start: date, end: date) -> tuple[Rows, dict[int, d
         for row in calendar
         if is_schedule_row(row) and is_positive_id(row.get("workout_schedule_id")) and is_positive_id(row["workout_id"])
     })
-    for workout_id, raw in zip(scheduled, _fan_out(_template_or_none, scheduled), strict=True):
+    templates = _fan_out(partial(_none_if_missing, get_workout), scheduled)
+    for workout_id, raw in zip(scheduled, templates, strict=True):
         if raw is not None:
             # Compared only, never written back: a step note is not a different workout.
             projections[workout_id] = serialize_workout_detail(raw, ignore_step_notes=True)[0].get("write_projection")
     return calendar, projections
-
-
-def _template_or_none(workout_id: int) -> Any:
-    try:
-        return get_workout(workout_id)
-    except GarminCliError as exc:
-        if exc.error_code != "NOT_FOUND":
-            raise
-        return None
 
 
 def plan_dates(plan: dict[str, Any]) -> tuple[date, date]:

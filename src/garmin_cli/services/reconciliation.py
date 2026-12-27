@@ -179,7 +179,7 @@ def reconcile_plan(
             row["data_quality"].extend(comparison.get("data_quality", []))
         entries.append(row)
 
-    for activity in activities:
+    for activity in [*activities, *unidentified]:
         if activity.get("id") in matched_activity_ids:
             continue
         entries.append(
@@ -189,18 +189,7 @@ def reconcile_plan(
                 "state": "unplanned_activity",
                 "match_method": None,
                 "match_confidence": None,
-                "data_quality": [],
-            }
-        )
-    for activity in unidentified:
-        entries.append(
-            {
-                "planned": None,
-                "actual": _actual_summary(activity),
-                "state": "unplanned_activity",
-                "match_method": None,
-                "match_confidence": None,
-                "data_quality": [{"reason": "missing_activity_id"}],
+                "data_quality": [{"reason": "missing_activity_id"}] if activity.get("id") is None else [],
             }
         )
     provenance = {

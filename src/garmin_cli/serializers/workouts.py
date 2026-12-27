@@ -387,8 +387,6 @@ def serialize_workout_detail(
     for segment_index, segment in enumerate(raw_segments if isinstance(raw_segments, list) else []):
         if not isinstance(segment, dict):
             continue
-        sport_type = segment.get("sportType")
-        segment_sport = sport_type.get("sportTypeKey") if isinstance(sport_type, dict) else None
         raw_steps = segment.get("workoutSteps")
         normalized_steps = [
             _normalize_workout_step(step)
@@ -397,7 +395,7 @@ def serialize_workout_detail(
         ] if isinstance(raw_steps, list) else []
         segments.append({
             "segment_order": _coalesce(segment.get("segmentOrder"), segment_index + 1),
-            "sport": segment_sport,
+            "sport": _get_nested(segment, "sportType", "sportTypeKey"),
             "steps": normalized_steps,
             "raw": copy.deepcopy(segment),
         })

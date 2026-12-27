@@ -8,6 +8,7 @@ from typing import Any
 from garmin_cli.endpoints.workouts import schedule_workout, unschedule_workout
 from garmin_cli.services.plan_results import write_result
 from garmin_cli.services.schedule_writes import (
+    Rows,
     calendar_rows,
     error_code,
     extract_id,
@@ -18,8 +19,6 @@ from garmin_cli.services.schedule_writes import (
 )
 from garmin_cli.services.training_plan import is_schedule_row
 from garmin_cli.workout_schema import is_positive_id
-
-Rows = list[dict[str, Any]]
 
 
 def _conflict(reason: str) -> dict[str, Any]:

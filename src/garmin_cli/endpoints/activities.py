@@ -17,6 +17,7 @@ from garmin_cli.endpoints._base import (
     _make_typed_delete,
     _make_typed_request,
     _make_typed_write,
+    _none_if_missing,
     _validate_numeric_id,
 )
 from garmin_cli.exceptions import GarminCliError
@@ -129,15 +130,9 @@ def get_multisport_children(parent: dict) -> list[dict]:
     futures: list[Future[Any]] = []
     with _bounded_thread_pool(len(child_ids)) as pool, _cancel_futures_on_error(futures):
         for cid in child_ids:
-            futures.append(pool.submit(get_activity, cid))
+            futures.append(pool.submit(_none_if_missing, get_activity, cid))
         for future in futures:
-            try:
-                child = future.result()
-            except GarminCliError as exc:
-                if exc.error_code == "NOT_FOUND":
-                    continue
-                raise
-            if child:
+            if child := future.result():
                 children.append(child)
     return children
 

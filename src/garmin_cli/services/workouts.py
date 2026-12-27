@@ -49,15 +49,9 @@ def schedule_workout_once(workout_id: int, day: date, *, allow_multiple: bool = 
         }
     if any(row.get("workout_id") == workout_id for row in scheduled):
         # Refused even with allow_multiple: it allows a different workout only.
-        raise GarminCliError(
-            error="This workout is already scheduled on that date but Garmin returned no schedule id.",
-            error_code="INVALID_INPUT",
-        )
+        raise _invalid("This workout is already scheduled on that date but Garmin returned no schedule id.")
     if scheduled and not allow_multiple:
-        raise GarminCliError(
-            error="Target date already has a different scheduled workout.",
-            error_code="INVALID_INPUT",
-        )
+        raise _invalid("Target date already has a different scheduled workout.")
     raw = schedule_workout(workout_id, day)
     raw_dict = raw if isinstance(raw, dict) else {}
     schedule_id = extract_id(raw_dict, "workoutScheduleId")

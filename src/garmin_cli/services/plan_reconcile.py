@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from concurrent.futures import Future
 from datetime import date
+from functools import partial
 from typing import Any
 
 from garmin_cli.date_utils import today
-from garmin_cli.endpoints._base import _bounded_thread_pool, _cancel_futures_on_error
+from garmin_cli.endpoints._base import _bounded_thread_pool, _cancel_futures_on_error, _none_if_missing
 from garmin_cli.endpoints.activities import (
     get_activity,
     get_activity_details,
@@ -61,16 +62,6 @@ def validate_reconcile_inputs(
         raise ValueError(f"reconciliation date range cannot exceed {RECONCILE_MAX_DAYS} days")
     if max_activities < 1 or max_activities > RECONCILE_MAX_ACTIVITIES:
         raise ValueError(f"{max_name} must be between 1 and {RECONCILE_MAX_ACTIVITIES}")
-
-
-def _optional_target_read(call: Any) -> Any:
-    """Treat target-detail 404s as missing sensor data, not tool failures."""
-    try:
-        return call()
-    except GarminCliError as exc:
-        if exc.error_code == "NOT_FOUND":
-            return None
-        raise
 
 
 def _power_zones_or_none(sport: str) -> Any:
@@ -132,21 +123,22 @@ def collect_reconciliation(start: date, end: date, detail: str, max_activities: 
             if rows:
                 detailed.append(rows[0])
 
+        reconcile = partial(
+            reconcile_plan,
+            calendar,
+            detailed,
+            start_date=start,
+            end_date=end,
+            activities_examined=len(summaries),
+            detail_requests=len(activity_ids),
+            max_activities=max_activities,
+            truncated=len(summaries) >= max_activities,
+            today=plan_today,
+        )
         if detail == "targets":
             # The summary pass is recomputed here (cheap, pure CPU) to
             # learn which rows matched before the targets fan-out.
-            summary_result = reconcile_plan(
-                calendar,
-                detailed,
-                start_date=start,
-                end_date=end,
-                detail="summary",
-                activities_examined=len(summaries),
-                detail_requests=len(activity_ids),
-                max_activities=max_activities,
-                truncated=len(summaries) >= max_activities,
-                today=plan_today,
-            )
+            summary_result = reconcile(detail="summary")
             matched = [
                 row
                 for row in summary_result["entries"]
@@ -155,31 +147,21 @@ def collect_reconciliation(start: date, end: date, detail: str, max_activities: 
             supported = [
                 row for row in matched if row["actual"].get("sport") in SUPPORTED_SPORTS
             ]
+            supported_ids = [row["actual"]["activity_id"] for row in supported]
+            # A 404 on these reads is missing sensor data, not a tool failure.
             workout_futures = {
-                workout_id: pool.submit(
-                    _optional_target_read,
-                    lambda workout_id=workout_id: get_workout(workout_id),
-                )
+                workout_id: pool.submit(_none_if_missing, get_workout, workout_id)
                 for workout_id in dict.fromkeys(
                     row["planned"]["workout_id"] for row in supported
                 )
             }
             lap_futures = {
-                row["actual"]["activity_id"]: pool.submit(
-                    _optional_target_read,
-                    lambda activity_id=row["actual"]["activity_id"]: get_activity_splits(
-                        activity_id
-                    ),
-                )
-                for row in supported
+                activity_id: pool.submit(_none_if_missing, get_activity_splits, activity_id)
+                for activity_id in supported_ids
             }
             zone_futures = {
-                row["actual"]["activity_id"]: pool.submit(
-                    _optional_target_read,
-                    lambda activity_id=row["actual"]["activity_id"]:
-                    get_activity_hr_in_timezones(activity_id),
-                )
-                for row in supported
+                activity_id: pool.submit(_none_if_missing, get_activity_hr_in_timezones, activity_id)
+                for activity_id in supported_ids
             }
             futures.extend(workout_futures.values())
             futures.extend(lap_futures.values())
@@ -242,10 +224,7 @@ def collect_reconciliation(start: date, end: date, detail: str, max_activities: 
                     stream_truncated = True
                     stream_blocked.add(activity_id)
                     continue
-                stream_futures[activity_id] = pool.submit(
-                    _optional_target_read,
-                    lambda activity_id=activity_id: get_activity_details(activity_id),
-                )
+                stream_futures[activity_id] = pool.submit(_none_if_missing, get_activity_details, activity_id)
             futures.extend(stream_futures.values())
             stream_requests = len(stream_futures)
 
@@ -273,17 +252,8 @@ def collect_reconciliation(start: date, end: date, detail: str, max_activities: 
                     stream_unavailable_reason=unavailable_reason,
                     power_zones=activity_power_zones.get(activity_id),
                 )
-    return reconcile_plan(
-        calendar,
-        detailed,
-        start_date=start,
-        end_date=end,
+    return reconcile(
         detail=detail,
-        activities_examined=len(summaries),
-        detail_requests=len(activity_ids),
-        max_activities=max_activities,
-        truncated=len(summaries) >= max_activities,
-        today=plan_today,
         target_comparisons=target_comparisons,
         stream_requests=stream_requests,
         power_zone_requests=power_zone_requests,

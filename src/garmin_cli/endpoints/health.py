@@ -9,8 +9,8 @@ from garmin_cli.endpoints._base import (
     _collect_daily_range,
     _dates,
     _make_request,
+    _none_if_missing,
 )
-from garmin_cli.exceptions import GarminCliError
 
 
 def _request(url: str, *, params: dict[str, Any] | None = None) -> Any:
@@ -188,13 +188,10 @@ def get_resting_hr_range(start: date, end: date) -> list[dict[str, Any]]:
         if isinstance(heart_rate, dict):
             by_date[item.get("calendarDate")] = heart_rate.get("restingValue")
     if by_date.get(end.isoformat()) is None:
-        try:
-            # The ?date= form answers on both transports; /dailyHeartRate/{date} 403s.
-            day_row = _request("/wellness-service/wellness/dailyHeartRate", params={"date": end.isoformat()})
-        except GarminCliError as exc:
-            if exc.error_code != "NOT_FOUND":
-                raise
-            day_row = None
+        # The ?date= form answers on both transports; /dailyHeartRate/{date} 403s.
+        day_row = _none_if_missing(
+            _request, "/wellness-service/wellness/dailyHeartRate", params={"date": end.isoformat()}
+        )
         if isinstance(day_row, dict):
             by_date[end.isoformat()] = day_row.get("restingHeartRate")
     result: list[dict[str, Any]] = []

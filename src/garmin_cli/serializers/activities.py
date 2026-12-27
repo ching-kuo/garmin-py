@@ -115,8 +115,6 @@ def serialize_activity_weather(raw: Any) -> list[dict[str, Any]]:
     """
     if not isinstance(raw, dict) or not raw:
         return []
-    weather_type = raw.get("weatherTypeDTO")
-    condition = weather_type.get("desc") if isinstance(weather_type, dict) else None
     return [
         {
             "temp_c": _fahrenheit_to_c(raw.get("temp")),
@@ -127,7 +125,7 @@ def serialize_activity_weather(raw: Any) -> list[dict[str, Any]]:
             "wind_gust": raw.get("windGust"),
             "wind_direction": raw.get("windDirection"),
             "wind_direction_compass": raw.get("windDirectionCompassPoint"),
-            "condition": condition,
+            "condition": _get_nested(raw, "weatherTypeDTO", "desc"),
         }
     ]
 
@@ -450,18 +448,12 @@ def serialize_capability_manifest(
     entries: list[dict[str, Any]] = []
     for entry in REGISTRY.values():
         if entry.sports is not None and (type_key is None or type_key not in entry.sports):
-            entries.append({
-                "field": entry.key,
-                "reason": MANIFEST_REASON_NOT_APPLICABLE,
-                "leg_index": leg_index,
-            })
+            reason = MANIFEST_REASON_NOT_APPLICABLE
+        elif projected_values is not None and entry.key in projected_values and projected_values[entry.key] is None:
+            reason = MANIFEST_REASON_ABSENT
+        else:
             continue
-        if projected_values is not None and entry.key in projected_values and projected_values[entry.key] is None:
-            entries.append({
-                "field": entry.key,
-                "reason": MANIFEST_REASON_ABSENT,
-                "leg_index": leg_index,
-            })
+        entries.append({"field": entry.key, "reason": reason, "leg_index": leg_index})
     return entries
 
 
@@ -547,24 +539,18 @@ def serialize_multisport_children(children: list[dict[str, Any]]) -> list[dict[s
         if not isinstance(child, dict):
             continue
         type_key = _type_key(child)
-        raw_summary = child.get("summaryDTO")
-        summary = raw_summary if isinstance(raw_summary, dict) else {}
-        distance = _coalesce(child.get("distance"), summary.get("distance"))
-        duration = _coalesce(child.get("duration"), summary.get("duration"))
-        avg_hr = _coalesce(child.get("averageHR"), summary.get("averageHR"))
-        avg_speed = _coalesce(child.get("averageSpeed"), summary.get("averageSpeed"))
-        calories = _coalesce(child.get("calories"), summary.get("calories"))
+        avg_speed = _coalesce(child.get("averageSpeed"), _get_nested(child, "summaryDTO", "averageSpeed"))
         show_pace = avg_speed and type_key in _PACE_SPORTS
         rows.append(
             {
                 "id": child.get("activityId"),
                 "sport": type_key,
                 "name": child.get("activityName"),
-                "distance_km": _km(distance),
-                "duration_min": _minutes(duration),
-                "avg_hr": avg_hr,
+                "distance_km": _resolve_metric(REGISTRY["distance_km"], child),
+                "duration_min": _resolve_metric(REGISTRY["duration_min"], child),
+                "avg_hr": _resolve_metric(REGISTRY["avg_hr"], child),
                 "avg_pace": pace_from_speed(avg_speed) if show_pace else None,
-                "calories": calories,
+                "calories": _resolve_metric(REGISTRY["calories"], child),
             }
         )
     return rows

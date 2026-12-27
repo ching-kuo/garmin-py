@@ -79,6 +79,10 @@ def resolve(
     return None
 
 
+def _top_or_summary(key: str) -> tuple[tuple[str, ...], ...]:
+    return ((key,), ("summaryDTO", key))
+
+
 _ENTRIES: tuple[MetricEntry, ...] = (
     MetricEntry(
         key="id",
@@ -87,10 +91,7 @@ _ENTRIES: tuple[MetricEntry, ...] = (
     ),
     MetricEntry(
         key="date",
-        source_paths=(
-            ("startTimeLocal",),
-            ("summaryDTO", "startTimeLocal"),
-        ),
+        source_paths=_top_or_summary("startTimeLocal"),
         sports=None,
     ),
     MetricEntry(
@@ -108,19 +109,13 @@ _ENTRIES: tuple[MetricEntry, ...] = (
     ),
     MetricEntry(
         key="distance_km",
-        source_paths=(
-            ("distance",),
-            ("summaryDTO", "distance"),
-        ),
+        source_paths=_top_or_summary("distance"),
         sports=None,
         formatter=to_km,
     ),
     MetricEntry(
         key="duration_min",
-        source_paths=(
-            ("duration",),
-            ("summaryDTO", "duration"),
-        ),
+        source_paths=_top_or_summary("duration"),
         sports=None,
         formatter=to_minutes,
     ),
@@ -128,109 +123,70 @@ _ENTRIES: tuple[MetricEntry, ...] = (
         # Total wall-clock time including pauses/stops. ``duration_min`` is
         # moving time, so elapsed - moving == time stopped.
         key="elapsed_time_min",
-        source_paths=(
-            ("elapsedDuration",),
-            ("summaryDTO", "elapsedDuration"),
-        ),
+        source_paths=_top_or_summary("elapsedDuration"),
         sports=None,
         formatter=to_minutes,
     ),
     MetricEntry(
         key="avg_hr",
-        source_paths=(
-            ("averageHR",),
-            ("summaryDTO", "averageHR"),
-        ),
+        source_paths=_top_or_summary("averageHR"),
         sports=None,
     ),
     MetricEntry(
         key="max_hr",
-        source_paths=(
-            ("maxHR",),
-            ("summaryDTO", "maxHR"),
-        ),
+        source_paths=_top_or_summary("maxHR"),
         sports=None,
     ),
     MetricEntry(
         key="calories",
-        source_paths=(
-            ("calories",),
-            ("summaryDTO", "calories"),
-        ),
+        source_paths=_top_or_summary("calories"),
         sports=None,
     ),
     MetricEntry(
         key="elevation_gain_m",
-        source_paths=(
-            ("elevationGain",),
-            ("summaryDTO", "elevationGain"),
-        ),
+        source_paths=_top_or_summary("elevationGain"),
         sports=None,
     ),
     MetricEntry(
         key="elevation_loss_m",
-        source_paths=(
-            ("elevationLoss",),
-            ("summaryDTO", "elevationLoss"),
-        ),
+        source_paths=_top_or_summary("elevationLoss"),
         sports=None,
     ),
     MetricEntry(
         key="avg_speed_kmh",
-        source_paths=(
-            ("averageSpeed",),
-            ("summaryDTO", "averageSpeed"),
-        ),
+        source_paths=_top_or_summary("averageSpeed"),
         sports=None,
         formatter=to_kmh,
     ),
     MetricEntry(
         key="max_speed_kmh",
-        source_paths=(
-            ("maxSpeed",),
-            ("summaryDTO", "maxSpeed"),
-        ),
+        source_paths=_top_or_summary("maxSpeed"),
         sports=None,
         formatter=to_kmh,
     ),
     MetricEntry(
         key="avg_cadence_spm",
-        source_paths=(
-            ("averageRunningCadenceInStepsPerMinute",),
-            ("summaryDTO", "averageRunningCadenceInStepsPerMinute"),
-        ),
+        source_paths=_top_or_summary("averageRunningCadenceInStepsPerMinute"),
         sports=RUNNING_TYPE_KEYS,
     ),
     MetricEntry(
         key="avg_ground_contact_time",
-        source_paths=(
-            ("avgGroundContactTime",),
-            ("summaryDTO", "avgGroundContactTime"),
-        ),
+        source_paths=_top_or_summary("avgGroundContactTime"),
         sports=RUNNING_TYPE_KEYS,
     ),
     MetricEntry(
         key="avg_vertical_oscillation",
-        source_paths=(
-            ("avgVerticalOscillation",),
-            ("summaryDTO", "avgVerticalOscillation"),
-        ),
+        source_paths=_top_or_summary("avgVerticalOscillation"),
         sports=RUNNING_TYPE_KEYS,
     ),
     MetricEntry(
         key="avg_vertical_ratio",
-        source_paths=(
-            ("avgVerticalRatio",),
-            ("summaryDTO", "avgVerticalRatio"),
-        ),
+        source_paths=_top_or_summary("avgVerticalRatio"),
         sports=RUNNING_TYPE_KEYS,
     ),
     MetricEntry(
         key="avg_stride_length",
-        source_paths=(
-            ("avgStrideLength",),
-            ("summaryDTO", "avgStrideLength"),
-        ),
+        source_paths=_top_or_summary("avgStrideLength"),
         sports=RUNNING_TYPE_KEYS,
     ),
     MetricEntry(
@@ -245,18 +201,12 @@ _ENTRIES: tuple[MetricEntry, ...] = (
     ),
     MetricEntry(
         key="avg_power_w",
-        source_paths=(
-            ("averagePower",),
-            ("summaryDTO", "averagePower"),
-        ),
+        source_paths=_top_or_summary("averagePower"),
         sports=CYCLING_TYPE_KEYS,
     ),
     MetricEntry(
         key="max_power_w",
-        source_paths=(
-            ("maxPower",),
-            ("summaryDTO", "maxPower"),
-        ),
+        source_paths=_top_or_summary("maxPower"),
         sports=CYCLING_TYPE_KEYS,
     ),
     MetricEntry(
@@ -271,18 +221,12 @@ _ENTRIES: tuple[MetricEntry, ...] = (
     ),
     MetricEntry(
         key="tss",
-        source_paths=(
-            ("trainingStressScore",),
-            ("summaryDTO", "trainingStressScore"),
-        ),
+        source_paths=_top_or_summary("trainingStressScore"),
         sports=CYCLING_TYPE_KEYS,
     ),
     MetricEntry(
         key="intensity_factor",
-        source_paths=(
-            ("intensityFactor",),
-            ("summaryDTO", "intensityFactor"),
-        ),
+        source_paths=_top_or_summary("intensityFactor"),
         sports=CYCLING_TYPE_KEYS,
     ),
     # --- Training response (Garmin emits these for swims too) ----------------
@@ -301,28 +245,19 @@ _ENTRIES: tuple[MetricEntry, ...] = (
     ),
     MetricEntry(
         key="anaerobic_training_effect",
-        source_paths=(
-            ("anaerobicTrainingEffect",),
-            ("summaryDTO", "anaerobicTrainingEffect"),
-        ),
+        source_paths=_top_or_summary("anaerobicTrainingEffect"),
         sports=None,
     ),
     MetricEntry(
         key="training_effect_label",
-        source_paths=(
-            ("trainingEffectLabel",),
-            ("summaryDTO", "trainingEffectLabel"),
-        ),
+        source_paths=_top_or_summary("trainingEffectLabel"),
         sports=None,
     ),
     MetricEntry(
         # Garmin's per-activity training load (the "dose" feeding acute/
         # chronic load and ACWR in the training-status surface).
         key="training_load",
-        source_paths=(
-            ("activityTrainingLoad",),
-            ("summaryDTO", "activityTrainingLoad"),
-        ),
+        source_paths=_top_or_summary("activityTrainingLoad"),
         sports=None,
     ),
     MetricEntry(
@@ -334,27 +269,18 @@ _ENTRIES: tuple[MetricEntry, ...] = (
     ),
     MetricEntry(
         key="vo2max",
-        source_paths=(
-            ("vO2MaxValue",),
-            ("summaryDTO", "vO2MaxValue"),
-        ),
+        source_paths=_top_or_summary("vO2MaxValue"),
         sports=RUNNING_TYPE_KEYS | CYCLING_TYPE_KEYS,
     ),
     MetricEntry(
         key="recovery_time_h",
-        source_paths=(
-            ("recoveryTime",),
-            ("summaryDTO", "recoveryTime"),
-        ),
+        source_paths=_top_or_summary("recoveryTime"),
         sports=RUNNING_TYPE_KEYS | CYCLING_TYPE_KEYS,
         formatter=lambda minutes: None if minutes is None else minutes / 60,
     ),
     MetricEntry(
         key="swolf",
-        source_paths=(
-            ("avgSwolf",),
-            ("summaryDTO", "avgSwolf"),
-        ),
+        source_paths=_top_or_summary("avgSwolf"),
         sports=LAP_SWIM_TYPE_KEYS,
     ),
     MetricEntry(
@@ -379,10 +305,7 @@ _ENTRIES: tuple[MetricEntry, ...] = (
     ),
     MetricEntry(
         key="distance_per_stroke",
-        source_paths=(
-            ("avgStrokeDistance",),
-            ("summaryDTO", "avgStrokeDistance"),
-        ),
+        source_paths=_top_or_summary("avgStrokeDistance"),
         sports=LAP_SWIM_TYPE_KEYS,
     ),
 )

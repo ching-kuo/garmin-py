@@ -191,6 +191,16 @@ def _make_typed_request(typed_method: Callable[..., Any], *args: Any, **kwargs: 
     )
 
 
+def _none_if_missing(call: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """``call(...)``, with a NOT_FOUND failure read as None."""
+    try:
+        return call(*args, **kwargs)
+    except GarminCliError as exc:
+        if exc.error_code == "NOT_FOUND":
+            return None
+        raise
+
+
 _WRITE_ERRORS: dict[int, tuple[str, str]] = {
     **_NOT_FOUND_ERRORS,
     400: ("Invalid input.", "INVALID_INPUT"),

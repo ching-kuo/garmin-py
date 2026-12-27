@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 import click
 
@@ -61,10 +62,7 @@ def health() -> None:
 @click.pass_context
 def sleep(
     ctx: click.Context,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get sleep data."""
     render_date_range(
@@ -73,10 +71,7 @@ def sleep(
         get_sleep,
         serialize_sleep,
         COLUMNS_SLEEP,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
 
 
@@ -85,10 +80,7 @@ def sleep(
 @click.pass_context
 def hrv(
     ctx: click.Context,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get HRV data."""
     render_date_range(
@@ -97,10 +89,7 @@ def hrv(
         get_hrv,
         serialize_hrv,
         COLUMNS_HRV,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
 
 
@@ -109,10 +98,7 @@ def hrv(
 @click.pass_context
 def weight(
     ctx: click.Context,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get weight data."""
     render_date_range(
@@ -121,10 +107,7 @@ def weight(
         get_weight,
         serialize_weight,
         COLUMNS_WEIGHT,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
 
 
@@ -133,10 +116,7 @@ def weight(
 @click.pass_context
 def body_battery(
     ctx: click.Context,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get body battery data."""
     render_date_range(
@@ -145,10 +125,7 @@ def body_battery(
         get_body_battery_range,
         serialize_body_battery,
         COLUMNS_BODY_BATTERY,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
 
 
@@ -157,10 +134,7 @@ def body_battery(
 @click.pass_context
 def stress(
     ctx: click.Context,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get stress data."""
     render_date_range(
@@ -169,10 +143,7 @@ def stress(
         get_stress_range,
         serialize_stress,
         COLUMNS_STRESS,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
 
 
@@ -181,10 +152,7 @@ def stress(
 @click.pass_context
 def spo2(
     ctx: click.Context,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get pulse oximetry data."""
     render_date_range(
@@ -193,10 +161,7 @@ def spo2(
         get_spo2_range,
         serialize_spo2,
         COLUMNS_SPO2,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
 
 
@@ -205,10 +170,7 @@ def spo2(
 @click.pass_context
 def resting_hr(
     ctx: click.Context,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get resting heart rate data."""
     render_date_range(
@@ -217,10 +179,7 @@ def resting_hr(
         get_resting_hr_range,
         serialize_resting_hr,
         COLUMNS_RESTING_HR,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
 
 
@@ -229,10 +188,7 @@ def resting_hr(
 @click.pass_context
 def readiness(
     ctx: click.Context,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get training readiness data."""
     render_date_range(
@@ -241,10 +197,7 @@ def readiness(
         get_training_readiness_range,
         serialize_training_readiness,
         COLUMNS_READINESS,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
 
 
@@ -274,10 +227,7 @@ def status(
 @click.pass_context
 def steps(
     ctx: click.Context,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get steps data."""
     render_date_range(
@@ -286,10 +236,7 @@ def steps(
         get_steps_range,
         serialize_steps,
         COLUMNS_STEPS,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
 
 
@@ -298,10 +245,7 @@ def steps(
 @click.pass_context
 def daily_summary(
     ctx: click.Context,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get daily summary data (steps, distance, calories, floors, intensity minutes, resting HR)."""
     render_date_range(
@@ -310,10 +254,7 @@ def daily_summary(
         get_daily_summary_range,
         serialize_daily_summary,
         COLUMNS_DAILY_SUMMARY,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
 
 
@@ -322,10 +263,7 @@ def daily_summary(
 @click.pass_context
 def intensity_minutes(
     ctx: click.Context,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get intensity minutes data."""
     render_date_range(
@@ -334,8 +272,5 @@ def intensity_minutes(
         get_intensity_minutes_range,
         serialize_intensity_minutes,
         COLUMNS_INTENSITY_MINUTES,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )

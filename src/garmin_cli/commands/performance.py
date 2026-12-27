@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 import click
 
@@ -118,10 +119,7 @@ def personal_records_cmd(ctx: click.Context) -> None:
 @click.pass_context
 def endurance_score_cmd(
     ctx: click.Context,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get endurance score for a date range.
 
@@ -133,10 +131,7 @@ def endurance_score_cmd(
         get_endurance_score_range,
         serialize_endurance_score,
         COLUMNS_ENDURANCE_SCORE,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
 
 
@@ -145,10 +140,7 @@ def endurance_score_cmd(
 @click.pass_context
 def hill_score_cmd(
     ctx: click.Context,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get hill score for a date range.
 
@@ -160,10 +152,7 @@ def hill_score_cmd(
         get_hill_score_range,
         serialize_hill_score,
         COLUMNS_HILL_SCORE,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
 
 
@@ -174,10 +163,7 @@ def hill_score_cmd(
 def ftp_history_cmd(
     ctx: click.Context,
     sport: str,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get daily functional threshold power (FTP) for a date range."""
     render_date_range(
@@ -186,10 +172,7 @@ def ftp_history_cmd(
         lambda start, end: get_ftp_history(start, end, sport),
         serialize_ftp_history,
         COLUMNS_FTP_HISTORY,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
 
 
@@ -198,10 +181,7 @@ def ftp_history_cmd(
 @click.pass_context
 def acclimation_cmd(
     ctx: click.Context,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get daily heat and altitude acclimation for a date range."""
     render_date_range(
@@ -210,10 +190,7 @@ def acclimation_cmd(
         get_acclimation_range,
         serialize_acclimation,
         COLUMNS_ACCLIMATION,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
 
 
@@ -222,10 +199,7 @@ def acclimation_cmd(
 @click.pass_context
 def cycling_ability_cmd(
     ctx: click.Context,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get daily cycling ability scores for a date range."""
     render_date_range(
@@ -234,10 +208,7 @@ def cycling_ability_cmd(
         get_cycling_ability_range,
         serialize_cycling_ability,
         COLUMNS_CYCLING_ABILITY,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
 
 
@@ -248,10 +219,7 @@ def cycling_ability_cmd(
 def power_curve_cmd(
     ctx: click.Context,
     sport: str,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get best average power per duration across activities in a date range."""
     render_date_range(
@@ -260,10 +228,7 @@ def power_curve_cmd(
         lambda start, end: get_power_curve(start, end, sport),
         serialize_power_curve,
         COLUMNS_POWER_CURVE,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
 
 
@@ -282,10 +247,7 @@ def fastest_splits_cmd(
     ctx: click.Context,
     sport: str,
     bests: int,
-    value_date: datetime | None,
-    days: int | None,
-    date_from: datetime | None,
-    date_to: datetime | None,
+    **dates: Any,
 ) -> None:
     """Get fastest times per standard distance across activities in a date range."""
     render_date_range(
@@ -294,8 +256,5 @@ def fastest_splits_cmd(
         lambda start, end: get_fastest_splits(start, end, sport, bests),
         serialize_fastest_splits,
         COLUMNS_FASTEST_SPLITS,
-        value_date,
-        days,
-        date_from,
-        date_to,
+        **dates,
     )
