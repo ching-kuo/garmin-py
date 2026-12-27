@@ -45,22 +45,6 @@ def _coalesce(*values: Any) -> Any:
     return None
 
 
-def _type_key(activity: Any) -> Any:
-    """Resolve a sport ``typeKey`` from an activity payload, or None.
-
-    Garmin's activity-service detail payload nulls the top-level
-    ``activityType`` on some activities and carries the real sport under
-    ``activityTypeDTO``. Both shapes are checked (in that order) so sport
-    detection never silently yields None when the type is actually present.
-    """
-    if not isinstance(activity, dict):
-        return None
-    return _coalesce(
-        _get_nested(activity, "activityType", "typeKey"),
-        _get_nested(activity, "activityTypeDTO", "typeKey"),
-    )
-
-
 # Garmin emits naive local/GMT timestamps as e.g. "2026-06-12T23:53:55.0".
 _TS_FORMATS: tuple[str, ...] = ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S")
 

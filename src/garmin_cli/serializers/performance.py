@@ -6,12 +6,11 @@ and :func:`serialize_zones` turns per-sport zone floors into low/high rows.
 """
 from __future__ import annotations
 
-import math
 from typing import Any
 
 from garmin_cli.metrics import FieldEntry, FieldTable
 from garmin_cli.serializers._common import _coalesce, _listify
-from garmin_cli.units import format_pace_seconds
+from garmin_cli.units import _is_finite, format_pace_seconds
 
 COLUMNS_VO2MAX = ("date", "vo2max", "sport")
 COLUMNS_ZONES = ("kind", "sport", "zone", "low", "high", "unit")
@@ -200,10 +199,6 @@ def serialize_vo2max(raw: Any) -> list[dict[str, Any]]:
             }
         )
     return [row for row in rows if row.get("date") is not None or row.get("vo2max") is not None]
-
-
-def _is_finite(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _zone_rows(item: dict[str, Any], kind: str, unit: str, zone_count: int, top: Any = None) -> list[dict[str, Any]]:

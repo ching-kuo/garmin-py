@@ -20,6 +20,9 @@ def garth_home_ignored(garmin_home: str) -> bool:
 # parsed, so error reporting can trust the parsed output format.
 PARSED_COMMAND = "parsed_command"
 
+_OUTPUT_FORMATS = ("table", "json", "csv")
+_MAX_LIMIT = 100
+
 
 def command_path(ctx: Any) -> str:
     """Command names from a click context chain, without the program name."""

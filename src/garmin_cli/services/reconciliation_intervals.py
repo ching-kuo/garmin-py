@@ -4,6 +4,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from garmin_cli.units import _is_finite
+
 _TARGET_NAMES = {
     "heart.rate.zone": "hr",
     "speed.zone": "pace",
@@ -13,13 +15,7 @@ _TARGET_NAMES = {
 
 
 def _number(value: Any) -> float | None:
-    if (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    ):
-        return float(value)
-    return None
+    return float(value) if _is_finite(value) else None
 
 
 def _expanded_steps(steps: Any) -> list[dict[str, Any]]:

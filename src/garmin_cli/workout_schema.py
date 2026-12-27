@@ -1,8 +1,9 @@
 """Constants and validation for the simplified LLM-friendly workout input schema."""
 from __future__ import annotations
 
-import math
 from typing import Any, TypeGuard
+
+from garmin_cli.units import _is_finite
 
 # Ids per Garmin's /workout-service/workout/types catalog (live 2026-12-25),
 # which garminconnect's SportType matches. Garmin stores a workout by id and
@@ -126,10 +127,8 @@ def _is_finite_number(value: object) -> TypeGuard[int | float]:
 
     An int too large for a float (JSON allows 10**309) is not finite here.
     """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return False
     try:
-        return math.isfinite(value)
+        return _is_finite(value)
     except OverflowError:
         return False
 

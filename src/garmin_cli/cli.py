@@ -9,7 +9,7 @@ from typing import Any, NoReturn
 import click
 
 from garmin_cli import __version__
-from garmin_cli.config import PARSED_COMMAND, CliConfig, command_path, load_config
+from garmin_cli.config import _OUTPUT_FORMATS, PARSED_COMMAND, CliConfig, command_path, load_config
 from garmin_cli.exceptions import GarminCliError
 from garmin_cli.mcp_cli import mcp_server_cmd
 from garmin_cli.output import echo_json, make_error_envelope
@@ -76,9 +76,6 @@ def _command_name_from_args(args: Sequence[str] | None) -> str:
     return token
 
 
-_FORMATS = frozenset({"table", "json", "csv"})
-
-
 def _requested_format(tokens: Sequence[str], *, skip_global_values: bool = False) -> str | None:
     """--json, else the last valid --format value (click's last-wins), in *tokens*."""
     output_format = None
@@ -90,11 +87,11 @@ def _requested_format(tokens: Sequence[str], *, skip_global_values: bool = False
         if arg == "--json":
             return "json"
         if arg == "--format" and index + 1 < len(tokens):
-            if tokens[index + 1].lower() in _FORMATS:
+            if tokens[index + 1].lower() in _OUTPUT_FORMATS:
                 output_format = tokens[index + 1].lower()
             index += 2
             continue
-        if arg.startswith("--format=") and arg.split("=", 1)[1].lower() in _FORMATS:
+        if arg.startswith("--format=") and arg.split("=", 1)[1].lower() in _OUTPUT_FORMATS:
             output_format = arg.split("=", 1)[1].lower()
         index += 2 if skip_global_values and arg in _GLOBAL_OPTIONS_WITH_VALUES else 1
     return output_format
@@ -226,7 +223,7 @@ class SafeGroup(click.Group):
 @click.option(
     "--format",
     "output_format",
-    type=click.Choice(["table", "json", "csv"], case_sensitive=False),
+    type=click.Choice(_OUTPUT_FORMATS, case_sensitive=False),
     default="table",
     show_default=True,
     help="Output format.",

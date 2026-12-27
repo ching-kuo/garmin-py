@@ -11,6 +11,11 @@ import math
 from typing import Any
 
 
+def _is_finite(value: object) -> bool:
+    """Whether *value* is a finite number, not a bool; an int too large for a float raises OverflowError."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
 def to_minutes(value: Any) -> float | None:
     """Convert a seconds value to minutes (None-safe, no rounding)."""
     return None if value is None else value / 60

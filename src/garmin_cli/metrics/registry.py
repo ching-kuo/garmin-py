@@ -55,6 +55,16 @@ def _walk(value: Any, path: tuple[str, ...]) -> Any:
     return current
 
 
+def activity_type_key(activity: Any) -> str | None:
+    """Return the sport ``typeKey`` from an activity payload, or None.
+
+    Garmin nulls the top-level ``activityType`` on some detail payloads and
+    carries the real sport under ``activityTypeDTO``; both are checked so
+    sport routing (lap columns, capability flags) never silently defaults.
+    """
+    return resolve(REGISTRY["type"], activity)
+
+
 def resolve(
     entry: MetricEntry,
     activity: dict[str, Any],

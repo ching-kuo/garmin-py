@@ -13,6 +13,7 @@ from statistics import median
 from typing import Any
 
 from garmin_cli.endpoints.health import WELLNESS_RANGE_MAX_DATES
+from garmin_cli.units import _is_finite
 
 _MIN_BASELINE_SAMPLES = 7
 
@@ -50,10 +51,8 @@ def _row_date(row: dict[str, Any]) -> date | None:
 
 
 def _finite_number(value: Any) -> float | int | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
     # NaN/infinite values must not poison medians or sums.
-    return value if math.isfinite(value) else None
+    return value if _is_finite(value) else None
 
 
 def _current_value(rows: list[dict[str, Any]], key: str, as_of: date) -> tuple[float | int | None, str | None, bool]:

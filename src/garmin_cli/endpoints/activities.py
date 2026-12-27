@@ -21,6 +21,7 @@ from garmin_cli.endpoints._base import (
     _validate_numeric_id,
 )
 from garmin_cli.exceptions import GarminCliError
+from garmin_cli.metrics.registry import activity_type_key
 
 _DOWNLOAD_FORMAT_MAP: dict[str, Any] = {
     "original": Garmin.ActivityDownloadFormat.ORIGINAL,
@@ -135,24 +136,6 @@ def get_multisport_children(parent: dict) -> list[dict]:
             if child := future.result():
                 children.append(child)
     return children
-
-
-def activity_type_key(activity: Any) -> str | None:
-    """Return the sport ``typeKey`` from an activity payload, or None.
-
-    Garmin nulls the top-level ``activityType`` on some detail payloads and
-    carries the real sport under ``activityTypeDTO``; both are checked so
-    sport routing (lap columns, capability flags) never silently defaults.
-    """
-    if not isinstance(activity, dict):
-        return None
-    for container_key in ("activityType", "activityTypeDTO"):
-        container = activity.get(container_key)
-        if isinstance(container, dict):
-            type_key = container.get("typeKey")
-            if type_key is not None:
-                return type_key
-    return None
 
 
 def is_multisport_parent(activity: dict) -> bool:

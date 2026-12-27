@@ -18,7 +18,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from garmin_cli.auth import ensure_authenticated
-from garmin_cli.config import CliConfig
+from garmin_cli.config import _MAX_LIMIT, CliConfig
 from garmin_cli.date_utils import _MAX_DAYS, today
 from garmin_cli.endpoints._base import (
     _bounded_thread_pool,
@@ -30,8 +30,6 @@ from garmin_cli.exceptions import GarminCliError, SessionRequiredError
 from garmin_cli.mcp_tools._schemas import Envelope
 from garmin_cli.personal_api import KEY_REJECTED_HINT
 from garmin_cli.workout_schema import is_positive_id
-
-_MAX_LIMIT = 100
 
 # Tool id parameter type: strict, so JSON true, 1.0 and "1" fail schema
 # validation instead of being coerced to 1 and reaching a (destructive) handler.

@@ -12,12 +12,11 @@ from typing import Any
 import click
 
 from garmin_cli.auth import ensure_authenticated
-from garmin_cli.config import PARSED_COMMAND, command_path
+from garmin_cli.config import _MAX_LIMIT as MAX_LIMIT, _OUTPUT_FORMATS, PARSED_COMMAND, command_path
 from garmin_cli.date_utils import CLICK_DATE_TYPE, resolve_click_dates
 from garmin_cli.exceptions import GarminCliError
 from garmin_cli.output import render_output
 
-MAX_LIMIT = 100
 _LEAF_JSON = "garmin_cli.leaf_json"
 
 
@@ -185,7 +184,7 @@ def output_options[C: click.Command](command: C) -> C:
         ),
         click.Option(
             ["--format"],
-            type=click.Choice(["table", "json", "csv"], case_sensitive=False),
+            type=click.Choice(_OUTPUT_FORMATS, case_sensitive=False),
             default=None, expose_value=False, callback=_set_output_format,
             help="Output format (overrides the global --format).",
         ),

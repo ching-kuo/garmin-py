@@ -1,7 +1,6 @@
 """Serializers for activity-domain Garmin Connect payloads."""
 from __future__ import annotations
 
-import math
 from datetime import timedelta
 from typing import Any
 
@@ -10,6 +9,7 @@ from garmin_cli.metrics.registry import (
     LAP_SWIM_TYPE_KEYS,
     REGISTRY,
     RUNNING_TYPE_KEYS,
+    activity_type_key,
     resolve as _resolve_metric,
 )
 from garmin_cli.metrics.sport_profile import (
@@ -25,9 +25,8 @@ from garmin_cli.serializers._common import (
     _km,
     _local_from_gmt,
     _minutes,
-    _type_key,
 )
-from garmin_cli.units import pace_from_speed
+from garmin_cli.units import _is_finite, pace_from_speed
 
 COLUMNS_ACTIVITY_SUMMARY = (
     "id",
@@ -99,7 +98,7 @@ def serialize_activity_detail(raw: Any) -> list[dict[str, Any]]:
 
 def _fahrenheit_to_c(value: Any) -> float | None:
     """Fahrenheit to Celsius rounded to 0.1; None for anything but a finite number."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if not _is_finite(value):
         return None
     return round((value - 32) * 5 / 9, 1)
 
@@ -290,7 +289,7 @@ def serialize_activity_laps(
     missing or empty.
     """
     if profile is None:
-        profile = profile_for(_type_key(activity))
+        profile = profile_for(activity_type_key(activity))
 
     payload = splits_payload if isinstance(splits_payload, dict) else {}
 
@@ -443,7 +442,7 @@ def serialize_capability_manifest(
     surface as ``absent_in_response``. ``leg_index`` is set on every entry to
     attribute it to a specific multisport child leg when provided.
     """
-    type_key = _type_key(activity)
+    type_key = activity_type_key(activity)
 
     entries: list[dict[str, Any]] = []
     for entry in REGISTRY.values():
@@ -538,7 +537,7 @@ def serialize_multisport_children(children: list[dict[str, Any]]) -> list[dict[s
     for child in children:
         if not isinstance(child, dict):
             continue
-        type_key = _type_key(child)
+        type_key = activity_type_key(child)
         avg_speed = _coalesce(child.get("averageSpeed"), _get_nested(child, "summaryDTO", "averageSpeed"))
         show_pace = avg_speed and type_key in _PACE_SPORTS
         rows.append(
