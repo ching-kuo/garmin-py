@@ -46,7 +46,7 @@ Days = Annotated[
 def _parse_date(value: str, name: str) -> date:
     try:
         return date.fromisoformat(value)
-    except (ValueError, TypeError) as exc:
+    except ValueError as exc:
         raise ToolError(f"Invalid date format for {name}: expected YYYY-MM-DD, got '{value}'") from exc
 
 

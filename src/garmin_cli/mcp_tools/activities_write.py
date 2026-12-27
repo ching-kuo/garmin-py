@@ -350,7 +350,7 @@ def register_activity_write_tools(mcp: MCPServer, config: CliConfig) -> None:
         returns ok=true, action "type-updated", activity_id, type.
         """
         _validate_positive_id(activity_id, "activity_id")
-        key_norm = type_key.strip().lower() if isinstance(type_key, str) else ""
+        key_norm = type_key.strip().lower()
         base = WriteLogEvent(
             tool="activity_set_type",
             outcome="success",

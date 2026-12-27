@@ -149,7 +149,7 @@ def validate_training_plan(plan: Any) -> list[str]:
                 source_schedule_ids.add(schedule_id)
             if _canonical_date(removal.get("expected_date")) is None:
                 errors.append(f"{path}.expected_date must be YYYY-MM-DD")
-    if isinstance(entries, list) and isinstance(removals, list) and not entries and not removals:
+    if isinstance(removals, list) and not entries and not removals:
         errors.append("plan must contain at least one entry or removal")
     if start is not None and end is not None:
         calendar_dates = [start, end]
@@ -293,16 +293,15 @@ def preview_training_plan(
         )
         source_id = entry_source_id(entry)
         source = schedules.get(source_id) if source_id is not None else None
-        expected = entry.get("expected_source_date")
         # "absent" (id nowhere in the window) is how an already-applied move or
         # replacement looks on reapply; "changed" (present on another date)
         # means someone else moved it and is always a conflict.
         if source_id is None:
             source_state = "none"
-        elif source is not None and (expected is None or source.get("date") == expected):
-            source_state = "present"
         elif source is None:
             source_state = "absent"
+        elif source.get("date") == entry.get("expected_source_date"):
+            source_state = "present"
         else:
             source_state = "changed"
         if equivalent is not None:

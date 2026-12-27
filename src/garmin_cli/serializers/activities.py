@@ -360,7 +360,7 @@ def serialize_activity_hr_zones(zones: Any) -> list[dict[str, Any]]:
                 "minutes_in_zone": _minutes(seconds),
             }
         )
-    rows.sort(key=lambda row: (row.get("zone") if row.get("zone") is not None else 999))  # type: ignore[arg-type,return-value]
+    rows.sort(key=lambda row: _coalesce(row["zone"], 999))
     return rows
 
 

@@ -50,7 +50,7 @@ def _run_cadence_scale(rows: list[dict[str, Any]]) -> float:
 
 
 def _pct(numerator: float, denominator: float) -> float:
-    return round(100.0 * numerator / denominator, 1) if denominator > 0 else 0.0
+    return round(100.0 * numerator / denominator, 1)
 
 
 def _target_specs(workout: dict[str, Any]) -> list[dict[str, Any]]:
@@ -195,9 +195,7 @@ def _band_result(
     covered_weight = sum(weight for _, weight in covered)
     if bounds is None or covered_weight <= 0:
         return {**base, "state": "insufficient_data", "reason": missing_reason}
-    inside_weight = sum(
-        weight for value, weight in covered if value is not None and _in_band(value, *bounds)
-    )
+    inside_weight = sum(weight for value, weight in covered if _in_band(value, *bounds))
     return {
         **base,
         pct_key: _pct(inside_weight, covered_weight),
@@ -268,11 +266,7 @@ def _lap_values(
     weight_key = "distance_km" if spec["weight_basis"] == "distance" else "duration_min"
     selected = rows
     if len(rows) == spec["planned_step_count"]:
-        selected = [
-            rows[index]
-            for index in spec["step_indexes"]
-            if index < len(rows)
-        ]
+        selected = [rows[index] for index in spec["step_indexes"]]
     return [
         (_lap_value(row, spec["target_type"]), _number(row.get(weight_key)) or 0.0)
         for row in selected

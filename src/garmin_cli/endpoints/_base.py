@@ -83,7 +83,7 @@ def _resolve_retry_delays() -> list[float]:
     if raw:
         try:
             delays = [float(s.strip()) for s in raw.split(",")]
-            if delays and all(d > 0 for d in delays):
+            if all(d > 0 for d in delays):
                 return delays
         except ValueError:
             pass
@@ -92,15 +92,11 @@ def _resolve_retry_delays() -> list[float]:
 
 def _validate_numeric_id(value: Any, name: str) -> int:
     """Accept a positive int or an ASCII digit string of at most 20 digits (CLI arguments) only."""
-    error = GarminCliError(error=f"{name} must be a positive integer", error_code="INVALID_INPUT")
     parsed = value
     if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 20:
-        try:
-            parsed = int(value)
-        except ValueError as exc:  # defensive: int() limits differ across interpreters
-            raise error from exc
+        parsed = int(value)
     if not is_positive_id(parsed):
-        raise error
+        raise GarminCliError(error=f"{name} must be a positive integer", error_code="INVALID_INPUT")
     return parsed
 
 

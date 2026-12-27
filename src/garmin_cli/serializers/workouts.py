@@ -234,9 +234,7 @@ def _workout_step_to_write_input(
     if step_type not in STEP_TYPES:
         reasons.append({"path": path, "reason": "unsupported_step_type"})
         return None
-    raw = step.get("raw")
-    if not isinstance(raw, dict):
-        raw = {}
+    raw = step["raw"]
     if str(raw.get("description") or "").strip():
         # The write schema has no step note; a rewrite would drop it.
         reasons.append({"path": f"{path}.description", "reason": _STEP_NOTE_REASON})
@@ -254,8 +252,8 @@ def _workout_step_to_write_input(
         if not isinstance(count, int) or isinstance(count, bool):
             reasons.append({"path": path, "reason": "invalid_repeat_count"})
             return None
-        nested = step.get("steps")
-        if not isinstance(nested, list) or not nested:
+        nested = step["steps"]
+        if not nested:
             reasons.append({"path": path, "reason": "repeat_missing_steps"})
             return None
         children = [
@@ -266,8 +264,8 @@ def _workout_step_to_write_input(
             return None
         return {"type": "repeat", "count": count, "steps": children}
 
-    duration = step.get("duration")
-    if not isinstance(duration, dict) or duration.get("type") not in {"time", "distance"}:
+    duration = step["duration"]
+    if duration.get("type") not in {"time", "distance"}:
         reasons.append({"path": f"{path}.duration", "reason": "unsupported_duration"})
         return None
     value = duration.get("value")
@@ -286,7 +284,7 @@ def _workout_step_to_write_input(
     }
     target = step.get("target")
     if target is not None:
-        if not isinstance(target, dict) or target.get("type") not in TARGET_TYPES:
+        if target.get("type") not in TARGET_TYPES:
             reasons.append({"path": f"{path}.target", "reason": "unsupported_target"})
             return None
         target_type = target["type"]
@@ -326,7 +324,7 @@ def _write_projection(
         for index, step in enumerate(normalized_steps)
     ]
     reasons = [item for item in reasons if item["reason"] not in ignored_reasons]
-    if reasons or any(step is None for step in steps):
+    if reasons:  # a step projected as None always records a reason outside ignored_reasons
         return None, reasons
     projection: dict[str, Any] = {
         "name": row.get("name"),
@@ -347,8 +345,7 @@ def _write_projection(
 
 def _legacy_flat_step(step: dict[str, Any]) -> dict[str, Any]:
     """Project the flat ``steps`` row shape kept for compatibility (documented in SKILL.md)."""
-    raw = step.get("raw")
-    raw_step = raw if isinstance(raw, dict) else {}
+    raw_step = step["raw"]
     return {
         "step_order": step.get("step_order"),
         "step_type": step.get("step_type"),
@@ -368,6 +365,8 @@ def serialize_workout_detail(
     raw: Any, *, ignore_step_notes: bool = False, ignore_rewrite_losses: bool = False
 ) -> list[dict[str, Any]]:
     """Serialize one stored workout, with a write projection when it can be rewritten without loss.
+
+    Always returns exactly one row.
 
     *ignore_step_notes* keeps the projection of a workout whose only loss is
     step notes. Use it only to compare the prescription, never to write back.

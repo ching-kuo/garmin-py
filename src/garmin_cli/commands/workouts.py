@@ -120,8 +120,7 @@ def calendar_cmd(
         lambda: ensure_authenticated(ctx.obj["config"]),
     )
     raw = get_calendar_range(start, end)
-    items = raw if isinstance(raw, list) else []
-    data = serialize_calendar_workout({"calendarItems": items})
+    data = serialize_calendar_workout({"calendarItems": raw})
     render_output(
         ctx.obj["config"].output_format,
         "workout calendar",

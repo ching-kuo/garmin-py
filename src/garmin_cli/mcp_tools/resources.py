@@ -251,7 +251,7 @@ def _parse_resource_activity_id(value: str) -> int:
 def _parse_resource_date(value: str) -> date:
     try:
         return date.fromisoformat(value)
-    except (TypeError, ValueError) as exc:
+    except ValueError as exc:
         raise _resource_validation_error(
             f"Invalid date format for date: expected YYYY-MM-DD, got '{value}'"
         ) from exc

@@ -205,14 +205,14 @@ def serialize_body_battery(raw: Any) -> list[dict[str, Any]]:
     return rows
 
 
-def _sample_iso_date(values: Any) -> str | None:
-    """Date of the first ``[timestamp, value]`` sample when it is an ISO string.
+def _sample_iso_date(values: list[Any]) -> str | None:
+    """Date of the first ``[timestamp, value]`` sample of non-empty *values* when it is an ISO string.
 
     Legacy per-day shapes carried ISO timestamps. Live samples are GMT epoch
     millis, whose UTC date can be the day before the account-local date, so
     those yield None instead of a wrong date.
     """
-    first = values[0] if isinstance(values, list) and values and isinstance(values[0], list) else []
+    first = values[0] if isinstance(values[0], list) else []
     timestamp = first[0] if first else None
     return timestamp.split("T", 1)[0] if isinstance(timestamp, str) and "T" in timestamp else None
 
