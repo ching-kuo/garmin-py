@@ -100,13 +100,13 @@ def collect_snapshot(
         call: Callable[[], Any],
         serialize: Callable[[Any], list[dict[str, Any]]],
         cost: int | Callable[[Any], int] = 1,
-    ) -> bool:
+    ) -> None:
         # ``completed_requests`` counts fully completed sections; a fan-out
         # aborted mid-range charges nothing, so it is a lower bound. A callable
         # cost reads the request count the call itself reported.
         nonlocal complete, aborted, completed_requests
         if aborted:
-            return False
+            return
         try:
             raw = call()
             completed_requests += cost(raw) if callable(cost) else cost
@@ -114,13 +114,11 @@ def collect_snapshot(
             sections[section] = rows
             if not rows:
                 unavailable.append({"section": section, "reason": "no_data"})
-            return True
         except SessionRequiredError:
             # Key-only mode: the Personal API key does not serve this section.
             complete = False
             sections[section] = []
             unavailable.append({"section": section, "reason": "requires_session"})
-            return True
         except GarminCliError as exc:
             if exc.error_code in {"AUTH_MISSING", "AUTH_FAILED", "MFA_REQUIRED", "INVALID_INPUT"}:
                 raise
@@ -128,12 +126,10 @@ def collect_snapshot(
             sections[section] = []
             if exc.error_code == "NOT_FOUND":
                 unavailable.append({"section": section, "reason": "not_found"})
-                return True
+                return
             errors.append(_snapshot_error(section, exc))
             if exc.error_code == "RATE_LIMITED":
                 aborted = True
-                return False
-            return True
 
     windows = wellness_range_requests(baseline_days)
     fetch("sleep", lambda: get_sleep(baseline_start, as_of), serialize_sleep, cost=windows)
@@ -162,7 +158,8 @@ def collect_snapshot(
         # row is split off so a missing value today is not backfilled from an
         # earlier day, and a failed read is reported for both sections.
         current = f"current_{section}"
-        if fetch(section, call, serialize, cost=cost):
+        fetch(section, call, serialize, cost=cost)
+        if not aborted:
             rows = sections[section]
             sections[current] = [row for row in rows if row.get("date") == as_of.isoformat()]
             sections[section] = [row for row in rows if row.get("date") != as_of.isoformat()]

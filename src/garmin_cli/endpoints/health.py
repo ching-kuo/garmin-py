@@ -116,26 +116,22 @@ def get_daily_summary_range(start: date, end: date) -> list[Any]:
 
 # Inclusive dates per request (verified live 2026-11): steps, stress and
 # heartRate stats 400 above 28 dates; intensity minutes ("im") above 31.
-_STATS_MAX_DATES: dict[str, int] = {"im": 31}
-_DEFAULT_STATS_MAX_DATES = 28
-
-
-def _get_stats_range(stat: str, start: date, end: date) -> list[Any]:
+def _get_stats_range(stat: str, start: date, end: date, max_dates: int) -> list[Any]:
     """Fetch a usersummary stats range in date-ordered windows within Garmin's span limit."""
     return _windowed(
         lambda s, e: _request(f"/usersummary-service/stats/{stat}/daily/{s.isoformat()}/{e.isoformat()}"),
         start,
         end,
-        _STATS_MAX_DATES.get(stat, _DEFAULT_STATS_MAX_DATES),
+        max_dates,
     )
 
 
 def get_steps_range(start: date, end: date) -> list[Any]:
-    return _get_stats_range("steps", start, end)
+    return _get_stats_range("steps", start, end, 28)
 
 
 def get_intensity_minutes_range(start: date, end: date) -> list[Any]:
-    return _get_stats_range("im", start, end)
+    return _get_stats_range("im", start, end, 31)
 
 
 def get_body_battery_range(start: date, end: date) -> list[Any]:

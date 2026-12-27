@@ -107,7 +107,7 @@ def _validate_numeric_id(value: Any, name: str) -> int:
 def _retry_loop(
     call: Callable[[], Any],
     *,
-    immediate_errors: dict[int, tuple[str, str]] | None = None,
+    immediate_errors: dict[int, tuple[str, str]],
     retry_transient: bool = True,
     gone_after_retry_is_done: bool = False,
 ) -> Any:
@@ -146,7 +146,7 @@ def _retry_loop(
             if gone_after_retry_is_done and maybe_processed and code == 404:
                 return None
 
-            if immediate_errors is not None and code in immediate_errors:
+            if code in immediate_errors:
                 error_msg, error_code = immediate_errors[code]
                 raise GarminCliError(
                     error=error_msg, error_code=error_code, may_have_landed=maybe_processed

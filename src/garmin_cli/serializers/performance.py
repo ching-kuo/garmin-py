@@ -261,7 +261,4 @@ def serialize_zones(raw: Any) -> list[dict[str, Any]]:
 def serialize_thresholds(raw: Any) -> list[dict[str, Any]]:
     items = raw.get("thresholds", []) if isinstance(raw, dict) else []
     # A non-dict item still yields an all-None row, so the row count matches the input.
-    return [
-        _THRESHOLDS_TABLE.project(item if isinstance(item, dict) else {})
-        for item in items
-    ]
+    return _THRESHOLDS_TABLE.project_all(items)

@@ -15,13 +15,6 @@ _MCP_DEFAULT_LOOPBACK_HOST = "127.0.0.1"
 _MCP_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 _MCP_INSTALL_HINT = 'pip install "garmin-py[mcp]"'
 
-def _validate_http_path_option(value: str | None, option_name: str) -> str | None:
-    if value is None:
-        return None
-    if not value.startswith("/"):
-        raise click.UsageError(f"{option_name} must start with '/'")
-    return value
-
 
 def _reject_invalid_options(
     options: dict[str, Any], *, message: str
@@ -42,12 +35,13 @@ def _build_mcp_run_kwargs(
     stateless_http: bool,
     json_response: bool,
 ) -> dict[str, Any]:
-    sse_path = _validate_http_path_option(sse_path, "--sse-path")
-    message_path = _validate_http_path_option(message_path, "--message-path")
-    streamable_http_path = _validate_http_path_option(
-        streamable_http_path,
-        "--streamable-http-path",
-    )
+    for name, path in (
+        ("--sse-path", sse_path),
+        ("--message-path", message_path),
+        ("--streamable-http-path", streamable_http_path),
+    ):
+        if path is not None and not path.startswith("/"):
+            raise click.UsageError(f"{name} must start with '/'")
 
     if transport == "stdio":
         _reject_invalid_options(
@@ -79,24 +73,18 @@ def _build_mcp_run_kwargs(
             message="The following options are only supported with sse transport",
         )
 
-    run_kwargs: dict[str, Any] = {"transport": transport}
-    if host is not None:
-        run_kwargs["host"] = host
-    if port is not None:
-        run_kwargs["port"] = port
-    if transport == "sse":
-        if sse_path is not None:
-            run_kwargs["sse_path"] = sse_path
-        if message_path is not None:
-            run_kwargs["message_path"] = message_path
-        return run_kwargs
-    if streamable_http_path is not None:
-        run_kwargs["streamable_http_path"] = streamable_http_path
-    if stateless_http:
-        run_kwargs["stateless_http"] = True
-    if json_response:
-        run_kwargs["json_response"] = True
-    return run_kwargs
+    # Options of the other transport were rejected above, so any still set apply.
+    run_kwargs = {
+        "transport": transport,
+        "host": host,
+        "port": port,
+        "sse_path": sse_path,
+        "message_path": message_path,
+        "streamable_http_path": streamable_http_path,
+        "stateless_http": stateless_http,
+        "json_response": json_response,
+    }
+    return {name: val for name, val in run_kwargs.items() if val is not None and val is not False}
 
 
 def _normalize_bind_host(host: str | None) -> str:

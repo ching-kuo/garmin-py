@@ -223,15 +223,6 @@ def _validation_envelope(errors: list[str]) -> Envelope:
     return _envelope([{"ok": False, "error_code": "INVALID_INPUT", "errors": errors}])
 
 
-# Only NOT_FOUND degrades to a per-section gap (the metric simply has no data
-# for that window), plus SessionRequiredError (key-only mode: the Personal API
-# key does not serve the section). Every other error -- auth, rate limiting,
-# server/network, bad input, or any future/unknown code -- fails the whole
-# snapshot, which would otherwise be silently partial and untrustworthy. An
-# allowlist makes the safe direction (fail loudly) the default for codes not
-# enumerated here.
-_SNAPSHOT_RECOVERABLE_CODES: frozenset[str] = frozenset({"NOT_FOUND"})
-
 # One report section: a stable name, a thunk that fetches raw upstream data,
 # and a serializer that turns it into rows.
 ReportSection = tuple[str, Callable[[], Any], Callable[[Any], list[dict[str, Any]]]]
@@ -267,14 +258,20 @@ def _collect_report_sections(
                 try:
                     rows = future.result()
                 except SessionRequiredError:
+                    # Key-only mode: the Personal API key does not serve this section.
                     sections[name] = []
                     unavailable.append({"section": name, "reason": "requires_session"})
                     continue
                 except GarminCliError as exc:
-                    if exc.error_code not in _SNAPSHOT_RECOVERABLE_CODES:
+                    # Only NOT_FOUND (no data for that window) is a per-section
+                    # gap. Every other error -- auth, rate limiting,
+                    # server/network, bad input, or any future/unknown code --
+                    # fails the whole snapshot, which would otherwise be
+                    # silently partial and untrustworthy.
+                    if exc.error_code != "NOT_FOUND":
                         raise
                     sections[name] = []
-                    unavailable.append({"section": name, "reason": exc.error_code.lower()})
+                    unavailable.append({"section": name, "reason": "not_found"})
                     continue
                 sections[name] = rows
                 if not rows:

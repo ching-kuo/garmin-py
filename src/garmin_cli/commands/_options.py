@@ -7,7 +7,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime
-from typing import Any, TypeVar
+from typing import Any
 
 import click
 
@@ -16,8 +16,6 @@ from garmin_cli.config import PARSED_COMMAND, command_path
 from garmin_cli.date_utils import CLICK_DATE_TYPE, resolve_click_dates
 from garmin_cli.exceptions import GarminCliError
 from garmin_cli.output import render_output
-
-F = TypeVar("F", bound=Callable[..., Any])
 
 MAX_LIMIT = 100
 _LEAF_JSON = "garmin_cli.leaf_json"
@@ -35,14 +33,16 @@ def resolve_after_login[T](resolve: Callable[[], T], login: Callable[[], None]) 
     return resolve()
 
 
-def date_range_options(*, include_ahead: bool = False, max_days: int = 90) -> Callable[[F], F]:
+def date_range_options[Fn: Callable[..., Any]](
+    *, include_ahead: bool = False, max_days: int = 90
+) -> Callable[[Fn], Fn]:
     """Decorator factory that stacks the standard date-range Click options.
 
     The decorated function must accept value_date, days, [ahead,] date_from, date_to.
     *max_days* only sets the help text; pass the same cap to ``resolve_click_dates``.
     """
 
-    def decorator(fn: F) -> F:
+    def decorator(fn: Fn) -> Fn:
         # Apply options from bottom to top so --date appears first in --help.
         # Click stacks decorators in reverse order (last applied = first shown).
         fn = click.option(

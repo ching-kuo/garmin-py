@@ -29,14 +29,6 @@ _DOWNLOAD_FORMAT_MAP: dict[str, Any] = {
     "csv": Garmin.ActivityDownloadFormat.CSV,
 }
 
-_DOWNLOAD_EXTENSIONS: dict[str, str] = {
-    "original": ".zip",
-    "tcx": ".tcx",
-    "gpx": ".gpx",
-    "kml": ".kml",
-    "csv": ".csv",
-}
-
 # Valid upload extensions (must match Garmin.ActivityUploadFormat members)
 _UPLOAD_EXTENSIONS: frozenset[str] = frozenset({"fit", "gpx", "tcx"})
 
@@ -170,19 +162,11 @@ def activity_type_key(activity: Any) -> str | None:
 
 def is_multisport_parent(activity: dict) -> bool:
     """Check whether an activity is a multisport parent."""
-    if activity.get("isMultiSportParent") is True:
-        return True
     metadata = activity.get("metadataDTO")
-    if isinstance(metadata, dict):
-        if metadata.get("isMultiSportParent") is True:
-            return True
-        if metadata.get("childIds"):
-            return True
-    if activity.get("childIds"):
-        return True
-    if activity_type_key(activity) in ("multi_sport", "multisport"):
-        return True
-    return False
+    sources = [activity, metadata] if isinstance(metadata, dict) else [activity]
+    return any(
+        source.get("isMultiSportParent") is True or source.get("childIds") for source in sources
+    ) or activity_type_key(activity) in ("multi_sport", "multisport")
 
 
 def get_activity_weather(activity_id: Any) -> dict:
@@ -217,7 +201,7 @@ def download_activity(activity_id: Any, fmt: str = "original") -> bytes:
 
 def extension_for_format(fmt: str) -> str:
     """Return the file extension (with leading dot) for a download format string."""
-    return _DOWNLOAD_EXTENSIONS.get(fmt.lower(), f".{fmt.lower()}")
+    return ".zip" if fmt.lower() == "original" else f".{fmt.lower()}"
 
 
 def upload_activity(file_path: str) -> Any:

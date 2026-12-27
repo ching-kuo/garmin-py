@@ -63,48 +63,20 @@ COLUMNS_ACTIVITY_WEATHER = (
 )
 
 
-def _iter_activity_pairs(raw: Any) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+def _project_activities(raw: Any, columns: tuple[str, ...]) -> list[dict[str, Any]]:
+    # A non-dict item still yields an all-None row, so the row count matches the input.
     items = raw if isinstance(raw, list) else [raw]
-    pairs: list[tuple[dict[str, Any], dict[str, Any]]] = []
-    for item in items:
-        activity = item if isinstance(item, dict) else {}
-        raw_summary = activity.get("summaryDTO")
-        summary = raw_summary if isinstance(raw_summary, dict) else {}
-        pairs.append((activity, summary))
-    return pairs
-
-
-def _normalize_activity_base(activity: dict[str, Any], summary: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "id": activity.get("activityId"),
-        "date": _coalesce(activity.get("startTimeLocal"), summary.get("startTimeLocal")),
-        "name": activity.get("activityName"),
-        "type": _type_key(activity),
-        "distance_km": _km(_coalesce(activity.get("distance"), summary.get("distance"))),
-        "duration_min": _minutes(_coalesce(activity.get("duration"), summary.get("duration"))),
-        "avg_hr": _coalesce(activity.get("averageHR"), summary.get("averageHR")),
-        # Per-activity training load: one list call gives the load "dose" of
-        # every activity in a range. Resolved via the registry entry so the
-        # wire-key precedence lives in exactly one place.
-        "training_load": _resolve_metric(REGISTRY["training_load"], activity, summary),
-    }
+    return [{key: _resolve_metric(REGISTRY[key], item) for key in columns} for item in items]
 
 
 def serialize_activity_summary(raw: Any) -> list[dict[str, Any]]:
-    return [_normalize_activity_base(a, s) for a, s in _iter_activity_pairs(raw)]
+    return _project_activities(raw, COLUMNS_ACTIVITY_SUMMARY)
 
 
 _PACE_SPORTS: frozenset[str] = frozenset({
     "running", "trail_running", "treadmill_running",
     "open_water_swimming", "lap_swimming", "swimming",
 })
-
-
-def _project_union_row(activity: dict[str, Any], summary: dict[str, Any]) -> dict[str, Any]:
-    return {
-        key: _resolve_metric(REGISTRY[key], activity, summary)
-        for key in UNION_COLUMNS
-    }
 
 
 def serialize_activity_detail(raw: Any) -> list[dict[str, Any]]:
@@ -115,7 +87,7 @@ def serialize_activity_detail(raw: Any) -> list[dict[str, Any]]:
     JSON/CSV consumers see a stable shape regardless of activity type.
     Sport-aware table rendering uses :func:`columns_for_sport` to subset.
     """
-    return [_project_union_row(a, s) for a, s in _iter_activity_pairs(raw)]
+    return _project_activities(raw, UNION_COLUMNS)
 
 
 # Garmin's /activity/{id}/weather payload uses ``temp`` / ``relativeHumidity``
@@ -249,9 +221,7 @@ def _lap_local_offset(activity: dict[str, Any]) -> timedelta | None:
     )
 
 
-def _lap_row_run_bike(
-    item: dict[str, Any], idx: int, offset: timedelta | None = None
-) -> dict[str, Any]:
+def _lap_row_run_bike(item: dict[str, Any], idx: int, offset: timedelta | None) -> dict[str, Any]:
     start_gmt = item.get("startTimeGMT")
     return {
         "lap_index": idx,

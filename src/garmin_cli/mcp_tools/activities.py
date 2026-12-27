@@ -186,13 +186,13 @@ def register_activity_tools(mcp: MCPServer, config: CliConfig) -> None:
         def produce() -> ActivityDetailMetricsEnvelope:
             rows = serialize_detail_metrics(get_activity_details(activity_id), wanted)
             sampled, stride = downsample_rows(rows, max_samples or _auto_max_samples(rows))
-            result = _envelope(sampled)
-            result.update({
+            return {
+                "count": len(sampled),
+                "rows": sampled,
                 "samples_total": len(rows),
                 "samples_returned": len(sampled),
                 "stride": stride,
-            })
-            return cast(ActivityDetailMetricsEnvelope, result)
+            }
 
         # serialize inside the authenticated producer so an unknown-key
         # INVALID_INPUT is translated like any other GarminCliError.

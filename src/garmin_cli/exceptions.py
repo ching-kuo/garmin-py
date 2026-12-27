@@ -171,11 +171,8 @@ def _exception_chain(exc: Any) -> list[Any]:
 
 
 def _response_status(exc: Any) -> int | None:
-    for holder in (exc, getattr(exc, "error", None)):  # .error: legacy garth HTTP errors
-        status = getattr(getattr(holder, "response", None), "status_code", None)
-        if isinstance(status, int):
-            return status
-    return None
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    return status if isinstance(status, int) else None
 
 
 def _chain_status(chain: list[Any]) -> int | None:

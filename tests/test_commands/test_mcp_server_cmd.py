@@ -173,6 +173,27 @@ class TestMcpServerCommand:
         assert expected in _combined_output(result).lower()
         fake_server.run.assert_not_called()
 
+    @pytest.mark.parametrize(
+        ("transport", "option"),
+        [
+            ("sse", "--sse-path"),
+            ("sse", "--message-path"),
+            ("streamable-http", "--streamable-http-path"),
+        ],
+    )
+    def test_rejects_path_without_leading_slash(
+        self, mocker: Any, monkeypatch: pytest.MonkeyPatch, transport: str, option: str
+    ) -> None:
+        monkeypatch.delenv(BEARER_ENV, raising=False)
+        fake_server, _ = _install_fake_mcp_module(mocker)
+        runner = CliRunner(mix_stderr=False)
+
+        result = runner.invoke(cli, ["mcp-server", "--transport", transport, option, "events"])
+
+        assert result.exit_code == 1
+        assert f"{option} must start with '/'" in _combined_output(result)
+        fake_server.run.assert_not_called()
+
     @pytest.mark.parametrize("transport", ["sse", "streamable-http"])
     def test_mount_path_option_removed(self, mocker: Any, transport: str) -> None:
         fake_server, _ = _install_fake_mcp_module(mocker)

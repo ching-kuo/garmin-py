@@ -11,6 +11,7 @@ from typing import Any
 from mcp.server import CacheHint
 from mcp.server.auth.provider import TokenVerifier
 from mcp.server.auth.settings import AuthSettings
+from mcp.server.caching import CacheableMethod
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.context import Context
 from mcp.server.mcpserver.exceptions import ToolError
@@ -148,7 +149,7 @@ class _GarminMCPServer(MCPServer):
 
 
 CACHE_HINT_TTL_MS = 3_600_000
-CACHE_HINTS = {
+CACHE_HINTS: dict[CacheableMethod, CacheHint] = {
     "tools/list": CacheHint(ttl_ms=CACHE_HINT_TTL_MS),
     "prompts/list": CacheHint(ttl_ms=CACHE_HINT_TTL_MS),
     "resources/list": CacheHint(ttl_ms=CACHE_HINT_TTL_MS),
@@ -171,18 +172,16 @@ def create_mcp_server(
     ``read_only`` leaves out every tool in ``WRITE_TOOLS``.
     """
     configure_audit_logging()  # before the SDK configures the root logger
-    mcp_kwargs: dict[str, Any] = {
-        "instructions": server_instructions(read_only),
-        "cache_hints": CACHE_HINTS,
+    mcp = _GarminMCPServer(
+        "garmin",
+        instructions=server_instructions(read_only),
+        cache_hints=CACHE_HINTS,
         # The SDK logs failed tool and resource calls with their error text
         # (caller arguments) at INFO; keep that off stderr.
-        "log_level": "WARNING",
-    }
-    if token_verifier is not None:
-        mcp_kwargs["token_verifier"] = token_verifier
-    if auth is not None:
-        mcp_kwargs["auth"] = auth
-    mcp = _GarminMCPServer("garmin", **mcp_kwargs)
+        log_level="WARNING",
+        token_verifier=token_verifier,
+        auth=auth,
+    )
     sdk_logger = logging.getLogger("mcp.server.mcpserver.server")
     if sdk_logger.level == logging.NOTSET:
         sdk_logger.setLevel(logging.WARNING)

@@ -157,14 +157,7 @@ COLUMNS_INTENSITY_MINUTES = _INTENSITY_MINUTES_TABLE.columns
 
 
 def serialize_sleep(raw: Any) -> list[dict[str, Any]]:
-    items = raw if isinstance(raw, list) else [raw]
-    rows: list[dict[str, Any]] = []
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        dto = item.get("dailySleepDTO") or item
-        rows.append(_SLEEP_TABLE.project(dto))
-    return rows
+    return _SLEEP_TABLE.project_all([item.get("dailySleepDTO") or item for item in _listify(raw)])
 
 
 def serialize_hrv(raw: Any) -> list[dict[str, Any]]:

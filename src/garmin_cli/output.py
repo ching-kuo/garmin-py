@@ -82,16 +82,10 @@ def echo_table(data: list[dict[str, Any]], columns: tuple[str, ...]) -> None:
 def echo_csv(data: list[dict[str, Any]], columns: tuple[str, ...]) -> None:
     """Print data as CSV to stdout (no ANSI codes)."""
     buf = io.StringIO()
-    writer = csv.DictWriter(
-        buf,
-        fieldnames=list(columns),
-        quoting=csv.QUOTE_MINIMAL,
-        extrasaction="ignore",
-        lineterminator="\n",
-    )
-    writer.writeheader()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(columns)
     for row in data:
-        writer.writerow({col: _sanitize_csv_cell(row.get(col)) for col in columns})
+        writer.writerow([_sanitize_csv_cell(row.get(col)) for col in columns])
     sys.stdout.write(buf.getvalue())
 
 

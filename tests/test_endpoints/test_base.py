@@ -147,15 +147,6 @@ class TestStatusCode:
         exc.response = MagicMock(status_code=401)  # type: ignore[attr-defined]
         assert extract_status_code(exc) == 401
 
-    def test_returnsextract_status_code_from_garth_http_error(self) -> None:
-        # GarthHTTPError structure: exc.error is HTTPError, exc.error.response.status_code
-        garth_exc = MagicMock()
-        garth_exc.error = MagicMock()
-        garth_exc.error.response = MagicMock(status_code=403)
-        # Remove the direct response attribute so it falls through to .error.response
-        del garth_exc.response
-        assert extract_status_code(garth_exc) == 403
-
     def test_returns_none_when_response_has_noextract_status_code(self) -> None:
         exc = Exception("no status")
         exc.response = MagicMock(spec=[])  # type: ignore[attr-defined]

@@ -222,7 +222,7 @@ class SafeGroup(click.Group):
 
 @click.group(cls=SafeGroup)
 @click.version_option(version=__version__)
-@click.option("--json", "json_output", is_flag=True, is_eager=False, help="Output JSON.")
+@click.option("--json", "json_output", is_flag=True, help="Output JSON.")
 @click.option(
     "--format",
     "output_format",
