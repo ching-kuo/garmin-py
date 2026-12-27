@@ -38,10 +38,6 @@ def _expanded_steps(steps: Any) -> list[dict[str, Any]]:
     return expanded
 
 
-def _lap_cadence(lap: dict[str, Any]) -> float | None:
-    return _number(lap.get("avg_cadence_spm")) or _number(lap.get("avg_cadence_rpm"))
-
-
 def _lap_value(lap: dict[str, Any], target_type: str) -> float | None:
     if target_type == "pace":
         distance = _number(lap.get("distance_km"))
@@ -52,7 +48,7 @@ def _lap_value(lap: dict[str, Any], target_type: str) -> float | None:
     if target_type == "power":
         return _number(lap.get("avg_power_w"))
     if target_type == "cadence":
-        return _lap_cadence(lap)
+        return _number(lap.get("avg_cadence_spm")) or _number(lap.get("avg_cadence_rpm"))
     return _number(lap.get("avg_hr"))
 
 

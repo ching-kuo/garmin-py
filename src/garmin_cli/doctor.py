@@ -58,13 +58,9 @@ def _failure(name: str, detail: str, error_code: str, hint: str | None = None) -
     )
 
 
-def _has_env_credentials(config: CliConfig) -> bool:
-    return bool(config.email and config.password)
-
-
 def _no_session_needed(config: CliConfig) -> str | None:
     """Why a missing Garmin home, token store or session is not a failure, if it is not."""
-    if _has_env_credentials(config):
+    if config.email and config.password:
         return _ENV_CREDENTIALS
     if personal_api.api_key() is not None:
         return personal_api.KEY_ONLY_NOTE

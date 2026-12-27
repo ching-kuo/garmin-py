@@ -4,9 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 
-from garmin_cli.units import to_km as _to_km
-from garmin_cli.units import to_kmh as _to_kmh
-from garmin_cli.units import to_minutes as _to_minutes
+from garmin_cli.units import to_km, to_kmh, to_minutes
 
 
 # Sport typeKey families. These mirror the values Garmin Connect emits in
@@ -115,7 +113,7 @@ _ENTRIES: tuple[MetricEntry, ...] = (
             ("summaryDTO", "distance"),
         ),
         sports=None,
-        formatter=_to_km,
+        formatter=to_km,
     ),
     MetricEntry(
         key="duration_min",
@@ -124,7 +122,7 @@ _ENTRIES: tuple[MetricEntry, ...] = (
             ("summaryDTO", "duration"),
         ),
         sports=None,
-        formatter=_to_minutes,
+        formatter=to_minutes,
     ),
     MetricEntry(
         # Total wall-clock time including pauses/stops. ``duration_min`` is
@@ -135,7 +133,7 @@ _ENTRIES: tuple[MetricEntry, ...] = (
             ("summaryDTO", "elapsedDuration"),
         ),
         sports=None,
-        formatter=_to_minutes,
+        formatter=to_minutes,
     ),
     MetricEntry(
         key="avg_hr",
@@ -184,7 +182,7 @@ _ENTRIES: tuple[MetricEntry, ...] = (
             ("summaryDTO", "averageSpeed"),
         ),
         sports=None,
-        formatter=_to_kmh,
+        formatter=to_kmh,
     ),
     MetricEntry(
         key="max_speed_kmh",
@@ -193,7 +191,7 @@ _ENTRIES: tuple[MetricEntry, ...] = (
             ("summaryDTO", "maxSpeed"),
         ),
         sports=None,
-        formatter=_to_kmh,
+        formatter=to_kmh,
     ),
     MetricEntry(
         key="avg_cadence_spm",

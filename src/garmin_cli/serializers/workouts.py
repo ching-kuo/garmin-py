@@ -70,8 +70,8 @@ _CALENDAR_WORKOUT_TABLE = FieldTable(
         FieldEntry("date", (("date",),)),
         FieldEntry("id", (("workoutId",), ("id",))),
         FieldEntry("workout_id", (("workoutId",),)),
-        # Overwritten by calendar_schedule_id(), which also drops non-schedule rows.
-        FieldEntry("workout_schedule_id", (("workoutScheduleId",), ("id",))),
+        # Filled in by calendar_schedule_id(), which also drops non-schedule rows.
+        FieldEntry("workout_schedule_id", ()),
         FieldEntry("name", (("title",),)),
         # Live calendar workout items carry only ``sportTypeKey`` (verified
         # 2026-11-09); ``workoutTypeKey`` is kept for older payloads.
@@ -204,7 +204,7 @@ def _normalize_workout_step(step: dict[str, Any]) -> dict[str, Any]:
     ] if isinstance(nested, list) else []
     target = _normalize_target(step)
     step_type = _step_type_key(step)
-    result: dict[str, Any] = {
+    return {
         "step_order": _coalesce(step.get("stepOrder"), step.get("order")),
         "step_type": step_type,
         "duration": {"type": duration_type, "value": duration_value},
@@ -220,7 +220,6 @@ def _normalize_workout_step(step: dict[str, Any]) -> dict[str, Any]:
         "target_value_low": target.get("min") if target else None,
         "target_value_high": target.get("max") if target else None,
     }
-    return result
 
 
 _STEP_NOTE_REASON = "unsupported_step_note"
@@ -312,7 +311,7 @@ def _workout_step_to_write_input(
 
 
 def _write_projection(
-    workout: dict[str, Any], row: dict[str, Any], ignored_reasons: tuple[str, ...]
+    row: dict[str, Any], ignored_reasons: tuple[str, ...]
 ) -> tuple[dict[str, Any] | None, list[dict[str, str]]]:
     reasons: list[dict[str, str]] = []
     segments = row["segments"]
@@ -334,8 +333,8 @@ def _write_projection(
         "sport": row.get("sport"),
         "steps": steps,
     }
-    if workout.get("description") is not None:
-        projection["description"] = workout["description"]
+    if row["description"] is not None:
+        projection["description"] = row["description"]
     validation_errors = validate_workout_input(projection, cap_description=False)
     if validation_errors:
         reasons.extend(
@@ -411,7 +410,7 @@ def serialize_workout_detail(
     row["steps_summary"] = " > ".join(
         step_type for step in structured_steps if (step_type := step.get("step_type"))
     )
-    projection, reasons = _write_projection(workout, row, ignored_reasons)
+    projection, reasons = _write_projection(row, ignored_reasons)
     row["write_compatible"] = projection is not None
     row["write_projection"] = projection
     row["write_incompatibilities"] = reasons

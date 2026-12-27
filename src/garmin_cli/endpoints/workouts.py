@@ -22,10 +22,6 @@ from garmin_cli.endpoints._base import (
 logger = logging.getLogger(__name__)
 
 
-def _request(url: str, *, params: dict[str, Any] | None = None) -> Any:
-    return _make_request(garth.connectapi, url, params=params)
-
-
 def _typed_read(
     call: Any,
     *,
@@ -215,7 +211,7 @@ def get_calendar_range_counted(start: date, end: date, *, strict: bool = False) 
             f"/calendar-service/year/{current.year}/month/{current.month - 1}"
             f"/day/{current.day}/start/1"
         )
-        raw_page = _request(url)
+        raw_page = _make_request(garth.connectapi, url)
         pages += 1
         response = raw_page if isinstance(raw_page, dict) else {}
         page_items = response.get("calendarItems")

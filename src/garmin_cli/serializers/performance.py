@@ -176,12 +176,7 @@ def serialize_hill_score(raw: Any) -> list[dict[str, Any]]:
 
 
 def serialize_vo2max(raw: Any) -> list[dict[str, Any]]:
-    items: list[dict[str, Any]] = []
-    if isinstance(raw, dict) and "maxMetData" in raw:
-        max_met_data = raw.get("maxMetData")
-        items = _listify(max_met_data)
-    else:
-        items = _listify(raw)
+    items = _listify(raw.get("maxMetData") if isinstance(raw, dict) and "maxMetData" in raw else raw)
     rows: list[dict[str, Any]] = []
     for item in items:
         wrapped_metrics = [

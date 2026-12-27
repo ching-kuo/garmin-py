@@ -21,9 +21,6 @@ from garmin_cli.services.plan_reschedule import reschedule_schedule
 from garmin_cli.services.plan_results import invalid_plan_result
 from garmin_cli.services.training_plan import preview_training_plan, validate_training_plan
 
-# Module-level so tests can patch the sink per domain.
-_emit_write_log = _emit_audit
-
 
 def register_training_plan_tools(mcp: MCPServer, config: CliConfig) -> None:
     """Register state-free plan preview, apply, and source-verified moves."""
@@ -46,7 +43,7 @@ def register_training_plan_tools(mcp: MCPServer, config: CliConfig) -> None:
         """Apply a validated plan after live rechecks; no confirmation boolean is accepted."""
         data = cast(dict[str, Any], plan)
         base = WriteLogEvent(tool="training_plan_apply", outcome="success", name_len=len(data["name"]))
-        with _write_audit(base, _emit_write_log) as audit:
+        with _write_audit(base, _emit_audit) as audit:
             errors = validate_training_plan(data)
             if errors:
                 audit.fail_validation(len(errors))
@@ -67,6 +64,6 @@ def register_training_plan_tools(mcp: MCPServer, config: CliConfig) -> None:
         destination = _parse_date(new_date, "new_date")
         _parse_date(expected_date, "expected_date")
         base = WriteLogEvent(tool="training_plan_reschedule", outcome="success", schedule_id=schedule_id)
-        with _write_audit(base, _emit_write_log) as audit:
+        with _write_audit(base, _emit_audit) as audit:
             ensure_authenticated(config)
             return audit.plan_result(reschedule_schedule(schedule_id, destination, expected_date))

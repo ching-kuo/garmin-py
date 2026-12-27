@@ -59,9 +59,6 @@ from garmin_cli.serializers import (
 )
 from garmin_cli.services.schedule_writes import calendar_rows
 
-# Module-level so tests can patch the sink per domain.
-_emit_write_log = _emit_audit
-
 
 def _report_specs(kind: str, anchor: date) -> tuple[date, list[ReportSection]]:
     """Return the report window start and its section fetchers for ``kind``."""
@@ -159,7 +156,7 @@ def register_misc_tools(mcp: MCPServer, config: CliConfig, *, read_only: bool = 
         """
         code = mfa_code.strip()
         # The code itself is never logged, not even its length.
-        with _write_audit(WriteLogEvent(tool="submit_mfa_code", outcome="success"), _emit_write_log) as audit:
+        with _write_audit(WriteLogEvent(tool="submit_mfa_code", outcome="success"), _emit_audit) as audit:
             if not code:
                 audit.fail_validation(1)
                 raise ToolError("mfa_code must be a non-empty string")

@@ -1,7 +1,7 @@
 """Shared private helpers used across serializer domains.
 
 Cross-domain value-walking, coalescing and listify helpers plus the cell-format
-unit converters. The converters delegate to :mod:`garmin_cli.units` so the
+unit converters. The converters are aliases from :mod:`garmin_cli.units` so the
 serializer and metric-registry layers share one canonical implementation.
 """
 from __future__ import annotations
@@ -12,21 +12,11 @@ from typing import Any
 from garmin_cli.metrics.registry import _walk
 from garmin_cli.units import to_hours, to_km, to_kmh, to_minutes
 
-
-def _minutes(value: Any) -> float | None:
-    return to_minutes(value)
-
-
-def _hours(value: Any) -> float | None:
-    return to_hours(value)
-
-
-def _km(value: Any) -> float | None:
-    return to_km(value)
-
-
-def _kmh(value: Any) -> float | None:
-    return to_kmh(value)
+# The 3.0.0 migration notes point library users to these names, so unused ones stay importable.
+_minutes = to_minutes
+_hours = to_hours
+_km = to_km
+_kmh = to_kmh
 
 
 def _local_iso(value: Any) -> str | None:

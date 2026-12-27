@@ -251,7 +251,6 @@ def probe_session_status(config: CliConfig) -> SessionProbeResult:
     error_code: str | None = None
     local_config = False
     needs_login = False
-    detail = "Saved Garmin session is unavailable."
     unvalidated = "The saved Garmin session could not be validated."
     try:
         garth.resume(garmin_home, read_only=True)  # validates the home first

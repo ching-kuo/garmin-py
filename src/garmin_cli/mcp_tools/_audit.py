@@ -2,9 +2,9 @@
 
 Shared by every write tool (workout create/schedule/update/delete/unschedule/send,
 activity download/upload/delete/rename/set-type, training-plan apply and
-reschedule, submit_mfa_code). Each domain module binds ``_emit_audit`` as its
-module-level ``_emit_write_log`` (so tests patch it per domain) and passes it
-into ``_write_audit``. Calls rejected before a tool body runs (schema or id
+reschedule, submit_mfa_code). Each domain module passes ``_emit_audit`` into
+``_write_audit``; the workout and activity modules bind it as ``_emit_write_log``
+so tests patch it per domain. Calls rejected before a tool body runs (schema or id
 validation) are recorded by the server's ``call_tool`` via
 :func:`record_rejected_call`, unless the call already logged (``CALL_AUDITED``).
 """
@@ -22,7 +22,7 @@ from typing import Any, Literal
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 
 from garmin_cli.exceptions import GarminCliError
-from garmin_cli.mcp_tools._shared import _handle_error
+from garmin_cli.mcp_tools._shared import _error_text
 
 _audit_logger = logging.getLogger("garmin_cli.audit")
 
@@ -196,7 +196,7 @@ def _write_audit(base: WriteLogEvent, emit: EmitWriteLog) -> Iterator[_WriteAudi
     except GarminCliError as exc:
         if not audit._done:
             audit._emit(outcome=_classify_garmin_error(exc))
-        raise _handle_error(exc) from exc
+        raise ToolError(_error_text(exc)) from exc
     except ToolError:
         if not audit._done:
             audit._emit(outcome="failed-validation")

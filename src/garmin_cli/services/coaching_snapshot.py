@@ -48,10 +48,6 @@ MAX_RECENT_DAILY_DAYS = 9
 def _snapshot_error(section: str, exc: GarminCliError) -> dict[str, Any]:
     category = {
         "RATE_LIMITED": "rate_limit",
-        "NOT_FOUND": "not_found",
-        "AUTH_MISSING": "authentication",
-        "AUTH_FAILED": "authentication",
-        "INVALID_INPUT": "validation",
         "NETWORK_ERROR": "network",
     }.get(exc.error_code, "upstream")
     result: dict[str, Any] = {

@@ -23,11 +23,6 @@ from garmin_cli.token_store import tokenstore_path, validate_garmin_home
 _COLUMNS_SESSION = ("authenticated", "garmin_home")
 
 
-def _prompt_mfa_code() -> str:
-    """Prompt the user for an MFA code when Garmin requires one."""
-    return _options.prompt_line("MFA code").strip()
-
-
 def _missing_credentials() -> GarminCliError:
     return GarminCliError(
         error=(
@@ -115,7 +110,7 @@ def login(
     def _mfa_code() -> str:
         nonlocal mfa_asked
         mfa_asked = True
-        return code or _prompt_mfa_code()
+        return code or _options.prompt_line("MFA code").strip()
 
     login_options: dict[str, Any] = {"garth_home": garmin_home}
     if code or interactive:

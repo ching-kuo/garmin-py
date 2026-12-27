@@ -150,9 +150,7 @@ def collect_reconciliation(start: date, end: date, detail: str, max_activities: 
             matched = [
                 row
                 for row in summary_result["entries"]
-                if row["state"] in {"completed_exact", "completed_inferred", "completed_modified"}
-                and row["planned"] is not None
-                and row["actual"] is not None
+                if row["state"] in {"completed_exact", "completed_inferred"}
             ]
             supported = [
                 row for row in matched if row["actual"].get("sport") in SUPPORTED_SPORTS

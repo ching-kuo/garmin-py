@@ -202,10 +202,7 @@ def register_workout_tools(mcp: MCPServer, config: CliConfig) -> None:
                     "ok": True,
                     "dry_run": True,
                     "wire_payload": merged,
-                    "validation_report": {
-                        "ok": True,
-                        "warnings": list(warnings),
-                    },
+                    "validation_report": {"ok": True, "warnings": warnings},
                 }])
 
             update_workout(workout_id, merged)

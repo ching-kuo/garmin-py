@@ -51,10 +51,9 @@ from garmin_cli.services.activities import (
 _NOT_GIVEN: Any = object()  # default of the retired activity_list `start` argument
 
 
-def _validate_offset(value: int) -> int:
+def _validate_offset(value: int) -> None:
     if value < 0:
         raise ToolError(f"offset must be >= 0, got {value}")
-    return value
 
 
 # Auto-fit budget for max_samples=0: samples x columns kept small enough that
@@ -65,10 +64,9 @@ _MAX_SAMPLES = 5000
 _LAPS_ROW_CAP = 100
 
 
-def _validate_max_samples(value: int) -> int:
+def _validate_max_samples(value: int) -> None:
     if value != 0 and (value < 100 or value > _MAX_SAMPLES):
         raise ToolError(f"max_samples must be between 100 and {_MAX_SAMPLES} (or 0 for auto), got {value}")
-    return value
 
 
 def _auto_max_samples(rows: list[dict[str, Any]]) -> int:
@@ -81,7 +79,7 @@ def _activity_get_result(activity_id: int, detail: bool = False) -> ActivityGetE
     """Build the shared activity-get payload used by tools and resources."""
     raw = get_activity(activity_id)
     rows = serialize_activity_detail(raw) if detail else serialize_activity_summary(raw)
-    result = cast(ActivityGetEnvelope, dict(_envelope(rows)))
+    result = cast(ActivityGetEnvelope, _envelope(rows))
     children: list[dict[str, Any]] = []
     if is_multisport_parent(raw):
         fetched = get_multisport_children(raw)
@@ -188,7 +186,7 @@ def register_activity_tools(mcp: MCPServer, config: CliConfig) -> None:
         def produce() -> ActivityDetailMetricsEnvelope:
             rows = serialize_detail_metrics(get_activity_details(activity_id), wanted)
             sampled, stride = downsample_rows(rows, max_samples or _auto_max_samples(rows))
-            result: dict[str, Any] = dict(_envelope(sampled))
+            result = _envelope(sampled)
             result.update({
                 "samples_total": len(rows),
                 "samples_returned": len(sampled),

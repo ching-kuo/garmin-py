@@ -96,16 +96,14 @@ def _date_window(
     return lambda: resolve(today())
 
 
-def _validate_positive_id(value: int, name: str) -> int:
+def _validate_positive_id(value: int, name: str) -> None:
     if not is_positive_id(value):
         raise ToolError(f"{name} must be a positive integer, got {value!r}")
-    return value
 
 
-def _validate_limit(value: int) -> int:
+def _validate_limit(value: int) -> None:
     if value < 1 or value > _MAX_LIMIT:
         raise ToolError(f"limit must be between 1 and {_MAX_LIMIT}, got {value}")
-    return value
 
 
 def _envelope(
@@ -129,10 +127,6 @@ def _envelope(
     if truncated:
         result["next_offset"] = offset + len(page)
     return result
-
-
-def _identity_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return rows
 
 
 # MCP users often configure credentials in the Claude Desktop extension rather
@@ -178,11 +172,10 @@ def mcp_recovery_hint(
 
 def _error_text(exc: GarminCliError) -> str:
     """Serialize the stable Garmin error contract for MCP text channels."""
-    contract = error_contract(exc.error_code)
     retry_after_seconds: float | None = exc.retry_after_seconds
     if retry_after_seconds is None and exc.error_code == "RATE_LIMITED":
         retry_after_seconds = _resolve_retry_delays()[0]
-    contract["recovery_hint"] = mcp_recovery_hint(
+    recovery_hint = mcp_recovery_hint(
         exc.error_code,
         local_config=exc.local_config,
         mfa_rejected=exc.mfa_rejected,
@@ -193,15 +186,11 @@ def _error_text(exc: GarminCliError) -> str:
     # text channel preserves a stable machine-readable contract.
     return json.dumps({
         "error_code": exc.error_code,
-        "category": contract["category"],
+        "category": error_contract(exc.error_code)["category"],
         "message": exc.error,
-        "recovery_hint": contract["recovery_hint"],
+        "recovery_hint": recovery_hint,
         "retry_after_seconds": retry_after_seconds,
     }, sort_keys=True)
-
-
-def _handle_error(exc: GarminCliError) -> ToolError:
-    return ToolError(_error_text(exc))
 
 
 def _authenticated[T](config: CliConfig, produce: Callable[[], T]) -> T:
@@ -214,25 +203,24 @@ def _authenticated[T](config: CliConfig, produce: Callable[[], T]) -> T:
         ensure_authenticated(config)
         return produce()
     except GarminCliError as exc:
-        raise _handle_error(exc) from exc
+        raise ToolError(_error_text(exc)) from exc
 
 
 def _run_tool(
     config: CliConfig,
     fetch: Callable[[], Any],
-    serialize: Callable[[Any], list[dict[str, Any]]] = _identity_rows,
+    serialize: Callable[[Any], list[dict[str, Any]]],
 ) -> Envelope:
     """Auth, fetch, serialize, and envelope a read tool's rows.
 
     Input parsing/validation stays in the tool (it must raise ``ToolError``
-    directly); ``serialize`` defaults to identity for endpoints already
-    returning row dicts.
+    directly).
     """
     return _envelope(serialize(_authenticated(config, fetch)))
 
 
 def _validation_envelope(errors: list[str]) -> Envelope:
-    return _envelope([{"ok": False, "error_code": "INVALID_INPUT", "errors": list(errors)}])
+    return _envelope([{"ok": False, "error_code": "INVALID_INPUT", "errors": errors}])
 
 
 # Only NOT_FOUND degrades to a per-section gap (the metric simply has no data

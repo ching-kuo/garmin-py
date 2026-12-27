@@ -143,8 +143,6 @@ def validate_training_plan(plan: Any) -> list[str]:
             schedule_id = removal.get("schedule_id")
             if not is_positive_id(schedule_id):
                 errors.append(f"{path}.schedule_id must be a positive integer")
-            elif not isinstance(schedule_id, int) or isinstance(schedule_id, bool):
-                errors.append(f"{path}.schedule_id must be a positive integer")
             elif schedule_id in source_schedule_ids:
                 errors.append(f"{path}.schedule_id references a source schedule more than once")
             else:

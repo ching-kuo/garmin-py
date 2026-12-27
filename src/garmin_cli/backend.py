@@ -356,32 +356,27 @@ def session_connectapi(path: str, *, params: dict[str, Any] | None = None) -> An
 
 def list_workouts(limit: int) -> list[dict[str, Any]]:
     """Use the typed upstream workout listing helper."""
-    client = _require_backend()
-    return client.get_workouts(start=0, limit=limit)
+    return _require_backend().get_workouts(start=0, limit=limit)
 
 
 def get_workout(workout_id: int | str) -> dict[str, Any]:
     """Use the typed upstream single-workout helper."""
-    client = _require_backend()
-    return client.get_workout_by_id(workout_id)
+    return _require_backend().get_workout_by_id(workout_id)
 
 
 def create_workout(payload: dict[str, Any]) -> dict[str, Any]:
     """Use the typed upstream workout upload helper."""
-    client = _require_backend()
-    return client.upload_workout(payload)
+    return _require_backend().upload_workout(payload)
 
 
 def update_workout(workout_id: int | str, payload: dict[str, Any]) -> dict[str, Any]:
     """Use the typed upstream workout update helper (PUT, keeps the workout id)."""
-    client = _require_backend()
-    return client.update_workout(workout_id, payload)
+    return _require_backend().update_workout(workout_id, payload)
 
 
 def delete_workout(workout_id: int | str) -> Any:
     """Use the typed upstream workout delete helper."""
-    client = _require_backend()
-    return client.delete_workout(workout_id)
+    return _require_backend().delete_workout(workout_id)
 
 
 def schedule_workout(workout_id: int | str, schedule_date: date | str) -> dict[str, Any]:
@@ -420,15 +415,13 @@ def send_workout_message(workout_id: int, workout_name: str | None, device_id: i
 
 def get_activity_types() -> list[dict[str, Any]]:
     """Use the typed upstream activity-types helper (sport typeKey/typeId table)."""
-    client = _require_backend()
     # Upstream annotates dict; the endpoint actually returns a list.
-    return cast(list[dict[str, Any]], client.get_activity_types())
+    return cast(list[dict[str, Any]], _require_backend().get_activity_types())
 
 
 def set_activity_name(activity_id: int | str, name: str) -> Any:
     """Use the typed upstream activity-rename helper (PUT title)."""
-    client = _require_backend()
-    return client.set_activity_name(str(activity_id), name)
+    return _require_backend().set_activity_name(str(activity_id), name)
 
 
 def set_activity_type(
@@ -438,32 +431,27 @@ def set_activity_type(
     parent_type_id: int,
 ) -> Any:
     """Use the typed upstream activity-type helper (PUT activityTypeDTO)."""
-    client = _require_backend()
-    return client.set_activity_type(str(activity_id), type_id, type_key, parent_type_id)
+    return _require_backend().set_activity_type(str(activity_id), type_id, type_key, parent_type_id)
 
 
 def unschedule_workout(scheduled_workout_id: int | str) -> Any:
     """Use the typed upstream unschedule helper (removes a calendar entry)."""
-    client = _require_backend()
-    return client.unschedule_workout(scheduled_workout_id)
+    return _require_backend().unschedule_workout(scheduled_workout_id)
 
 
 def get_activity_typed_splits(activity_id: int | str) -> Any:
     """Use the typed upstream typed-splits helper (per-pool-length swim data)."""
-    client = _require_backend()
-    return client.get_activity_typed_splits(str(activity_id))
+    return _require_backend().get_activity_typed_splits(str(activity_id))
 
 
 def get_activity_details(activity_id: int | str) -> Any:
     """Use the typed upstream activity-details helper (metric stream + descriptors)."""
-    client = _require_backend()
-    return client.get_activity_details(str(activity_id))
+    return _require_backend().get_activity_details(str(activity_id))
 
 
 def get_activity_hr_in_timezones(activity_id: int | str) -> Any:
     """Use the typed upstream HR-time-in-zone helper."""
-    client = _require_backend()
-    return client.get_activity_hr_in_timezones(str(activity_id))
+    return _require_backend().get_activity_hr_in_timezones(str(activity_id))
 
 
 def download_activity(activity_id: int | str, dl_fmt: Any) -> bytes:
@@ -472,8 +460,7 @@ def download_activity(activity_id: int | str, dl_fmt: Any) -> bytes:
     *dl_fmt* must be a ``Garmin.ActivityDownloadFormat`` enum member.
     Returns raw bytes — caller is responsible for writing to disk.
     """
-    client = _require_backend()
-    return client.download_activity(str(activity_id), dl_fmt=dl_fmt)
+    return _require_backend().download_activity(str(activity_id), dl_fmt=dl_fmt)
 
 
 def upload_activity(activity_path: str) -> Any:
@@ -482,14 +469,12 @@ def upload_activity(activity_path: str) -> Any:
     *activity_path* must exist on disk and have a FIT, GPX, or TCX extension.
     Returns the upstream response payload (shape varies by file format).
     """
-    client = _require_backend()
-    return client.upload_activity(activity_path)
+    return _require_backend().upload_activity(activity_path)
 
 
 def delete_activity(activity_id: int | str) -> Any:
     """Use the typed upstream activity-delete helper."""
-    client = _require_backend()
-    return client.delete_activity(str(activity_id))
+    return _require_backend().delete_activity(str(activity_id))
 
 
 def get_race_predictions() -> dict[str, Any]:
@@ -498,11 +483,9 @@ def get_race_predictions() -> dict[str, Any]:
     The bare ``/metrics-service/metrics/racepredictions`` path now 404s;
     upstream scopes the same endpoint under the account displayName.
     """
-    client = _require_backend()
-    return client.get_race_predictions()
+    return _require_backend().get_race_predictions()
 
 
 def get_personal_records() -> Any:
     """Use the typed upstream personal-records helper (displayName-scoped)."""
-    client = _require_backend()
-    return client.get_personal_record()
+    return _require_backend().get_personal_record()

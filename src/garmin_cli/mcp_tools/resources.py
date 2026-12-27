@@ -75,10 +75,6 @@ def _auth_state(config: CliConfig) -> tuple[str, dict[str, Any]]:
     return state, auth
 
 
-def _tool_domain(name: str) -> str:
-    return name.split("_", 1)[0]
-
-
 async def _tool_inventory(mcp: MCPServer) -> dict[str, list[dict[str, Any]]]:
     grouped: dict[str, list[dict[str, Any]]] = {}
     for tool in sorted(await mcp.list_tools(), key=lambda item: item.name):
@@ -88,7 +84,7 @@ async def _tool_inventory(mcp: MCPServer) -> dict[str, list[dict[str, Any]]]:
             if tool.annotations is not None
             else {}
         )
-        grouped.setdefault(_tool_domain(tool.name), []).append({
+        grouped.setdefault(tool.name.split("_", 1)[0], []).append({
             "name": tool.name,
             "description": description,
             "annotations": annotations,
@@ -104,7 +100,7 @@ def _error_inventory() -> dict[str, dict[str, Any]]:
             "recovery_hint": mcp_recovery_hint(code),
             "retry_after_seconds": retry_after if code == "RATE_LIMITED" else None,
         }
-        for code, contract in sorted(ERROR_CODE_TABLE.items())
+        for code, contract in ERROR_CODE_TABLE.items()
     }
 
 
