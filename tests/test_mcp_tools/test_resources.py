@@ -13,8 +13,9 @@ from tests.helpers import require_mcp
 require_mcp()
 
 from garmin_cli import auth as auth_module  # noqa: E402
-from garmin_cli import login_backoff  # noqa: E402
+from garmin_cli import backend, login_backoff  # noqa: E402
 from garmin_cli.auth import SessionProbeResult  # noqa: E402
+from garmin_cli.exceptions import GarminCliError  # noqa: E402
 from garmin_cli.mcp_server import create_mcp_server  # noqa: E402
 from garmin_cli.mcp_tools import resources as resources_module  # noqa: E402
 from garmin_cli.mcp_tools._shared import mcp_recovery_hint  # noqa: E402
@@ -32,6 +33,12 @@ def _fresh_caches(monkeypatch: pytest.MonkeyPatch) -> None:
 def _read(server: Any, uri: str) -> dict[str, Any]:
     contents = asyncio.run(server.read_resource(uri))
     return json.loads(contents[0].content)
+
+
+def _read_error(server: Any, uri: str) -> dict[str, Any]:
+    with pytest.raises(Exception) as exc_info:
+        asyncio.run(server.read_resource(uri))
+    return json.loads(str(exc_info.value))
 
 
 def _unauthenticated_probe() -> SessionProbeResult:
@@ -106,8 +113,6 @@ def test_sleep_template_cold_start_uses_probe_resumed_backend(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
     """Resources authenticate only via the read-only probe; its client must serve the read."""
-    from garmin_cli import backend
-
     home = tmp_path / "garth"
     home.mkdir(mode=0o700)
     (home / "garmin_tokens.json").write_text("{}")
@@ -155,10 +160,8 @@ def test_template_validation_errors_keep_json_error_contract(
 ) -> None:
     server = create_mcp_server(_config())
 
-    with pytest.raises(Exception) as exc_info:
-        asyncio.run(server.read_resource(uri))
+    payload = _read_error(server, uri)
 
-    payload = json.loads(str(exc_info.value))
     assert payload["error_code"] == error_code
 
 
@@ -169,10 +172,8 @@ def test_template_auth_error_keeps_json_error_contract(mocker: Any) -> None:
     )
     server = create_mcp_server(_config())
 
-    with pytest.raises(Exception) as exc_info:
-        asyncio.run(server.read_resource("garmin://activity/123"))
+    payload = _read_error(server, "garmin://activity/123")
 
-    payload = json.loads(str(exc_info.value))
     assert payload["error_code"] == "AUTH_MISSING"
 
 
@@ -186,10 +187,8 @@ def test_template_auth_missing_names_the_removed_garth_home(
     )
     server = create_mcp_server(_config(garth_home="~/.garminconnect"))
 
-    with pytest.raises(Exception) as exc_info:
-        asyncio.run(server.read_resource("garmin://activity/123"))
+    payload = _read_error(server, "garmin://activity/123")
 
-    payload = json.loads(str(exc_info.value))
     assert payload["error_code"] == "AUTH_MISSING"
     assert "GARTH_HOME is no longer read; set GARMIN_HOME." in payload["message"]
 
@@ -201,10 +200,8 @@ def test_template_on_a_symlinked_home_gets_the_local_hint(tmp_path: Any) -> None
     link.symlink_to(real)
     server = create_mcp_server(_config(garth_home=str(link)))
 
-    with pytest.raises(Exception) as exc_info:
-        asyncio.run(server.read_resource("garmin://activity/123"))
+    payload = _read_error(server, "garmin://activity/123")
 
-    payload = json.loads(str(exc_info.value))
     assert payload["error_code"] == "AUTH_FAILED"
     assert "GARMIN_HOME" in payload["recovery_hint"]
     assert "login" not in payload["recovery_hint"]
@@ -217,10 +214,8 @@ def test_template_probe_outage_is_not_reported_as_unauthenticated(mocker: Any) -
     )
     server = create_mcp_server(_config())
 
-    with pytest.raises(Exception) as exc_info:
-        asyncio.run(server.read_resource("garmin://activity/123"))
+    payload = _read_error(server, "garmin://activity/123")
 
-    payload = json.loads(str(exc_info.value))
     assert payload["error_code"] == "NETWORK_ERROR"
     assert "not authenticated" not in payload["message"]
 
@@ -340,13 +335,7 @@ def test_profile_cache_hit_makes_no_upstream_calls(
             detail="valid",
         ),
     )
-    thresholds = mocker.patch(
-        "garmin_cli.mcp_tools.resources.get_all_thresholds",
-        return_value={"thresholds": []},
-    )
-    mocker.patch("garmin_cli.mcp_tools.resources.get_latest_vo2max", return_value=[])
-    mocker.patch("garmin_cli.mcp_tools.resources.get_race_predictions", return_value={})
-    mocker.patch("garmin_cli.mcp_tools.resources.list_activities", return_value=[])
+    thresholds = _empty_profile_endpoints(mocker)
     server = create_mcp_server(_config())
 
     first = _read(server, "garmin://athlete/profile")
@@ -363,6 +352,10 @@ def _authenticated_profile_mocks(mocker: Any, monkeypatch: Any) -> Any:
         "garmin_cli.mcp_tools.resources._auth_state",
         return_value=("authenticated", {"state": "authenticated"}),
     )
+    return _empty_profile_endpoints(mocker)
+
+
+def _empty_profile_endpoints(mocker: Any) -> Any:
     mocker.patch("garmin_cli.mcp_tools.resources.get_latest_vo2max", return_value=[])
     mocker.patch("garmin_cli.mcp_tools.resources.get_race_predictions", return_value={})
     mocker.patch("garmin_cli.mcp_tools.resources.list_activities", return_value=[])
@@ -407,8 +400,6 @@ def test_profile_vo2max_keeps_the_latest_row_per_sport(mocker: Any, monkeypatch:
 def test_profile_caches_only_when_every_failure_is_not_found(
     mocker: Any, monkeypatch: Any, errors: list[str | None], cached: bool
 ) -> None:
-    from garmin_cli.exceptions import GarminCliError
-
     def failure(code: str | None) -> Exception:
         return RuntimeError("boom") if code is None else GarminCliError(error="boom", error_code=code)
 
@@ -460,12 +451,7 @@ def test_cross_process_session_change_refreshes_auth_and_profile(
             authenticated=change == "account_switch", garmin_home=str(tmp_path), latency_ms=1.0, detail=""
         ),
     )
-    thresholds = mocker.patch(
-        "garmin_cli.mcp_tools.resources.get_all_thresholds", return_value={"thresholds": []}
-    )
-    mocker.patch("garmin_cli.mcp_tools.resources.get_latest_vo2max", return_value=[])
-    mocker.patch("garmin_cli.mcp_tools.resources.get_race_predictions", return_value={})
-    mocker.patch("garmin_cli.mcp_tools.resources.list_activities", return_value=[])
+    thresholds = _empty_profile_endpoints(mocker)
     server = create_mcp_server(_config(garth_home=str(tmp_path)))
 
     assert _read(server, "garmin://athlete/profile")["auth_state"] == "authenticated"

@@ -9,6 +9,9 @@ from tests.helpers import require_mcp
 
 require_mcp()
 
+from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
+
+from garmin_cli.exceptions import GarminCliError  # noqa: E402
 from garmin_cli.mcp_server import create_mcp_server  # noqa: E402
 from tests.test_mcp_tools.support import _call, _config  # noqa: E402
 
@@ -288,8 +291,6 @@ def test_targets_mode_resolves_power_zone_targets_from_the_athlete_zone_table(
 
 
 def test_power_zone_fetch_failure_leaves_the_target_insufficient(mocker: Any) -> None:
-    from garmin_cli.exceptions import GarminCliError
-
     error = GarminCliError(error="Garmin server error.", error_code="SERVER_ERROR")
     result, _zones, stream = _power_zone_reconcile(mocker, [("2026-07-10", "road_biking", "cycling", 4)], error)
 
@@ -302,10 +303,6 @@ def test_power_zone_fetch_failure_leaves_the_target_insufficient(mocker: Any) ->
 
 @pytest.mark.parametrize("error_code", ["AUTH_FAILED", "RATE_LIMITED"])
 def test_power_zone_auth_and_rate_limit_errors_fail_the_call(mocker: Any, error_code: str) -> None:
-    from mcp.server.mcpserver.exceptions import ToolError
-
-    from garmin_cli.exceptions import GarminCliError
-
     with pytest.raises(ToolError, match=error_code):
         _power_zone_reconcile(
             mocker,

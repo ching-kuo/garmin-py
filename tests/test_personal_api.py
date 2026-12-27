@@ -27,8 +27,6 @@ def _response(status: int, body: bytes | str = b"") -> requests.Response:
     response = requests.Response()
     response.status_code = status
     response._content = body.encode() if isinstance(body, str) else body
-    response.url = "https://personal.connectapi.garmin.com/test"
-    response.reason = "test"
     return response
 
 
@@ -345,9 +343,6 @@ class _FakeGarmin:
         if "calendar-service" in path and not _FakeGarmin.session_valid:
             raise make_requests_http_error(_FakeGarmin.probe_status)
         return {"via": "session"}
-
-    def get_workouts(self, start: int, limit: int) -> list[Any]:
-        return []
 
     def get_user_timezone(self) -> str:
         return "UTC"

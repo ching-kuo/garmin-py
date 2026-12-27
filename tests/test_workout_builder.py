@@ -2,10 +2,15 @@
 from __future__ import annotations
 
 import copy
+import json
+from pathlib import Path
 
 import pytest
 
+from garmin_cli.exceptions import GarminCliError
+from garmin_cli.serializers import serialize_workout_detail
 from garmin_cli.workout_builder import build_garmin_payload, merge_workout_payload
+from garmin_cli.workout_schema import validate_workout_input
 
 
 def _running_workout(steps: list | None = None) -> dict:
@@ -152,8 +157,6 @@ class TestBuildGarminPayload:
         ],
     )
     def test_targets_round_trip_through_workout_detail(self, target: dict) -> None:
-        from garmin_cli.serializers import serialize_workout_detail
-
         workout = _running_workout(steps=[
             {"type": "interval", "duration": {"type": "time", "value": 300}, "target": target}
         ])
@@ -392,10 +395,6 @@ class TestMergeWorkoutPayload:
         assert result["workoutSegments"][0]["sportType"] == trail
 
     def test_steps_update_without_stored_sport_requires_sport(self) -> None:
-        import pytest
-
-        from garmin_cli.exceptions import GarminCliError
-
         existing = _existing_workout()
         del existing["sportType"]
         steps = [{"type": "interval", "duration": {"type": "time", "value": 300}}]
@@ -407,8 +406,6 @@ class TestMergeWorkoutPayload:
 
     @pytest.mark.parametrize("extra", [{}, {"sport": "running"}])
     def test_steps_update_rejects_multi_segment_workout(self, extra: dict) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
         existing = _existing_workout()
         existing["sportType"] = {"sportTypeId": 10, "sportTypeKey": "multi_sport"}
         existing["workoutSegments"] = [
@@ -433,12 +430,6 @@ class TestMergeWorkoutPayload:
         assert warnings == []
 
     def test_projected_steps_only_update_of_stored_fixture(self) -> None:
-        import json
-        from pathlib import Path
-
-        from garmin_cli.serializers import serialize_workout_detail
-        from garmin_cli.workout_schema import validate_workout_input
-
         fixture = Path(__file__).parent / "fixtures/backend/get_workout/get_workout__workout_id=id-a20c2562.json"
         existing = json.loads(fixture.read_text())
         # The stored sportType has a key but no id; the id is filled from SPORT_TYPES.
@@ -456,10 +447,6 @@ class TestMergeWorkoutPayload:
             assert result["sportType"] == {"sportTypeId": 2, "sportTypeKey": "cycling"}
 
     def test_steps_update_rejects_unusable_stored_sport(self) -> None:
-        import pytest
-
-        from garmin_cli.exceptions import GarminCliError
-
         steps = [{"type": "interval", "duration": {"type": "time", "value": 300}}]
         for sport_type in ({"sportTypeKey": ""}, {"sportTypeKey": "trail_running"}, {"sportTypeId": 1}):
             existing = {**_existing_workout(), "sportType": sport_type}

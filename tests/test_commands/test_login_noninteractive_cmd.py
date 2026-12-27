@@ -22,7 +22,6 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def garth(mocker: Any) -> MagicMock:
     mock_garth = MagicMock()
-    mock_garth.login.return_value = None
     mocker.patch("garmin_cli.commands.login.garth", mock_garth)
     return mock_garth
 

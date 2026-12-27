@@ -8,6 +8,7 @@ import pytest
 from click.testing import CliRunner
 
 from garmin_cli.cli import cli
+from garmin_cli.exceptions import GarminCliError
 
 
 class TestActivityMetricsDescribeCommand:
@@ -63,8 +64,6 @@ class TestActivityMetricsDescribeCommand:
         assert parsed.get("date_range") is None
 
     def test_metrics_describe_auth_failure_exit_1(self, mocker: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
         mocker.patch(
             "garmin_cli.commands.activities.ensure_authenticated",
             side_effect=GarminCliError(error="No creds", error_code="AUTH_MISSING"),
@@ -74,8 +73,6 @@ class TestActivityMetricsDescribeCommand:
         assert result.exit_code == 1
 
     def test_metrics_describe_auth_failure_json_error_envelope(self, mocker: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
         mocker.patch(
             "garmin_cli.commands.activities.ensure_authenticated",
             side_effect=GarminCliError(error="No creds", error_code="AUTH_MISSING"),
@@ -88,8 +85,6 @@ class TestActivityMetricsDescribeCommand:
         assert parsed["error_code"] == "AUTH_MISSING"
 
     def test_metrics_describe_not_found_json_error_envelope(self, mocker: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
         mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity_details",

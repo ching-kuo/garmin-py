@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import copy
 import json
+from datetime import date
 from typing import Any
 
 import pytest
 from click.testing import CliRunner
 
 from garmin_cli.cli import cli
+from garmin_cli.exceptions import GarminCliError
 
 # --json and --format json are equivalent JSON-mode triggers; several tests
 # below verify both spellings produce the same behavior.
@@ -20,8 +22,6 @@ _json_flag_variants = pytest.mark.parametrize(
 class TestSleepCommand:
 
     def test_relative_range_uses_profile_today_after_login(self, mocker: Any) -> None:
-        from datetime import date
-
         logged_in: list[bool] = []
         mocker.patch(
             "garmin_cli.commands._options.ensure_authenticated",
@@ -51,8 +51,6 @@ class TestSleepCommand:
     def test_other_relative_dates_use_profile_today_after_login(
         self, mocker: Any, module: str, getter: str, args: list[str], expected: tuple[str, ...] | None
     ) -> None:
-        from datetime import date
-
         logged_in: list[bool] = []
         mocker.patch(
             f"garmin_cli.commands.{module}.ensure_authenticated",
@@ -117,8 +115,6 @@ class TestSleepCommand:
         assert result.exit_code == 0
 
     def test_sleep_date_flag_single_day(self, mocker: Any) -> None:
-        from datetime import date
-
         mocker.patch("garmin_cli.commands._options.ensure_authenticated")
         get_sleep = mocker.patch(
             "garmin_cli.commands.health.get_sleep",
@@ -142,8 +138,6 @@ class TestSleepCommand:
         assert "--ahead" in result.stderr
 
     def test_sleep_auth_failure_returns_exit_1(self, mocker: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
         mocker.patch(
             "garmin_cli.commands._options.ensure_authenticated",
             side_effect=GarminCliError(error="No creds", error_code="AUTH_MISSING"),
@@ -156,8 +150,6 @@ class TestSleepCommand:
     def test_sleep_auth_failure_json_mode_outputs_error_envelope(
         self, mocker: Any, json_flag_args: list[str]
     ) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
         mocker.patch(
             "garmin_cli.commands._options.ensure_authenticated",
             side_effect=GarminCliError(error="No creds", error_code="AUTH_MISSING"),
@@ -343,8 +335,6 @@ def test_range_command_rejects_date_with_days(mocker: Any, group: str, command: 
 
 @_RANGE_COMMAND_NAMES
 def test_range_command_auth_failure_json_envelope(mocker: Any, group: str, command: str) -> None:
-    from garmin_cli.exceptions import GarminCliError
-
     mocker.patch(
         "garmin_cli.commands._options.ensure_authenticated",
         side_effect=GarminCliError(error="No creds", error_code="AUTH_MISSING"),

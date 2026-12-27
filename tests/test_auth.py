@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from garmin_cli import auth as auth_module
+from garmin_cli import backend
 from garmin_cli.auth import complete_mfa_login, ensure_authenticated, probe_session_status
 from garmin_cli.backend import PendingMFA
 from garmin_cli.config import CliConfig
@@ -20,14 +21,7 @@ from tests.helpers import make_http_error as _http_error
 
 
 def _make_config(**kwargs: Any) -> CliConfig:
-    defaults = {
-        "email": None,
-        "password": None,
-        "garth_home": "/tmp/test_garth_auth",
-        "output_format": "table",
-    }
-    defaults.update(kwargs)
-    return CliConfig(**defaults)
+    return CliConfig(**{"garth_home": "/tmp/test_garth_auth", **kwargs})
 
 
 @pytest.fixture(autouse=True)
@@ -37,15 +31,21 @@ def _reset_probe_cache() -> None:
     auth_module._stash_pending_mfa(None)
 
 
+@pytest.fixture
+def mock_garth(mocker: Any) -> MagicMock:
+    return mocker.patch("garmin_cli.auth.garth", MagicMock())
+
+
+@pytest.fixture
+def garth_dir(tmp_path: Path) -> Path:
+    path = tmp_path / "garth"
+    path.mkdir(mode=0o700)
+    return path
+
+
 class TestEnsureAuthenticatedResumeSuccess:
 
-    def test_resumes_without_login(self, mocker: Any, tmp_path: Path) -> None:
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
-
+    def test_resumes_without_login(self, mock_garth: MagicMock, garth_dir: Path) -> None:
         config = _make_config(garth_home=str(garth_dir))
         result = ensure_authenticated(config)
         assert result is None
@@ -56,14 +56,9 @@ class TestEnsureAuthenticatedResumeSuccess:
 class TestEnsureAuthenticatedNoCredentials:
 
     def test_raises_garmin_cli_error_when_resume_fails_no_creds(
-        self, mocker: Any, tmp_path: Path
+        self, mock_garth: MagicMock, garth_dir: Path
     ) -> None:
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
         mock_garth.resume.side_effect = Exception("no session")
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
 
         config = _make_config(garth_home=str(garth_dir), email=None, password=None)
         with pytest.raises(GarminCliError) as exc_info:
@@ -77,7 +72,7 @@ class TestEnsureAuthenticatedNoCredentials:
     @pytest.mark.parametrize(("garth_home_env", "hinted"), [("/old/garth", True), (None, False)])
     def test_default_home_with_removed_garth_home_gets_a_hint(
         self,
-        mocker: Any,
+        mock_garth: MagicMock,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         garth_home_env: str | None,
@@ -88,9 +83,7 @@ class TestEnsureAuthenticatedNoCredentials:
             monkeypatch.delenv("GARTH_HOME", raising=False)
         else:
             monkeypatch.setenv("GARTH_HOME", garth_home_env)
-        mock_garth = MagicMock()
         mock_garth.resume.side_effect = FileNotFoundError("no session")
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
 
         with pytest.raises(GarminCliError) as exc_info:
             ensure_authenticated(_make_config(garth_home="~/.garminconnect"))
@@ -113,7 +106,7 @@ class TestEnsureAuthenticatedLoginSuccess:
     )
     def test_falls_back_to_login_and_saves(
         self,
-        mocker: Any,
+        mock_garth: MagicMock,
         tmp_path: Path,
         step: str,
         exc: Exception,
@@ -125,9 +118,7 @@ class TestEnsureAuthenticatedLoginSuccess:
         if home_exists:
             garth_dir.mkdir(mode=0o700)
 
-        mock_garth = MagicMock()
         getattr(mock_garth, step).side_effect = exc
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
 
         config = _make_config(
             garth_home=str(garth_dir), email="user@test.com", password=password
@@ -145,15 +136,10 @@ class TestEnsureAuthenticatedLoginSuccess:
 class TestEnsureAuthenticatedLoginFailure:
 
     def test_raises_garmin_cli_error_when_login_fails(
-        self, mocker: Any, tmp_path: Path
+        self, mock_garth: MagicMock, garth_dir: Path
     ) -> None:
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
         mock_garth.resume.side_effect = Exception("no session")
         mock_garth.login.side_effect = Exception("bad credentials")
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
 
         config = _make_config(
             garth_home=str(garth_dir), email="user@test.com", password="wrong"
@@ -170,15 +156,10 @@ def _pending_mfa() -> PendingMFA:
 class TestMFALogin:
 
     def test_mfa_challenge_raises_mfa_required_and_stashes_state(
-        self, mocker: Any, tmp_path: Path
+        self, mock_garth: MagicMock, garth_dir: Path
     ) -> None:
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
         mock_garth.resume.side_effect = Exception("no session")
         mock_garth.login.return_value = _pending_mfa()
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
 
         config = _make_config(
             garth_home=str(garth_dir), email="user@test.com", password="pass"
@@ -190,13 +171,8 @@ class TestMFALogin:
         mock_garth.save.assert_not_called()
 
     def test_complete_mfa_login_resumes_and_saves(
-        self, mocker: Any, tmp_path: Path
+        self, mock_garth: MagicMock, garth_dir: Path
     ) -> None:
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
         pending = _pending_mfa()
         auth_module._stash_pending_mfa(pending)
 
@@ -211,13 +187,8 @@ class TestMFALogin:
         assert auth_module._pending_mfa is None
 
     def test_complete_mfa_login_records_probe_so_next_call_skips_resume(
-        self, mocker: Any, tmp_path: Path
+        self, mock_garth: MagicMock, garth_dir: Path
     ) -> None:
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
         auth_module._stash_pending_mfa(_pending_mfa())
 
         config = _make_config(garth_home=str(garth_dir))
@@ -227,14 +198,9 @@ class TestMFALogin:
         mock_garth.resume.assert_not_called()
 
     def test_pending_challenge_short_circuits_without_new_login(
-        self, mocker: Any, tmp_path: Path
+        self, mock_garth: MagicMock, garth_dir: Path
     ) -> None:
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
         mock_garth.resume.side_effect = Exception("no session")
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
         auth_module._stash_pending_mfa(_pending_mfa())
 
         config = _make_config(
@@ -246,12 +212,8 @@ class TestMFALogin:
         mock_garth.login.assert_not_called()  # no fresh challenge sent
 
     def test_successful_probe_clears_pending_challenge(
-        self, mocker: Any, tmp_path: Path
+        self, mock_garth: MagicMock, garth_dir: Path
     ) -> None:
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mocker.patch("garmin_cli.auth.garth", MagicMock())
         auth_module._stash_pending_mfa(_pending_mfa())
 
         ensure_authenticated(_make_config(garth_home=str(garth_dir)))
@@ -259,14 +221,9 @@ class TestMFALogin:
         assert auth_module._pending_mfa is None
 
     def test_complete_mfa_login_rate_limited(
-        self, mocker: Any, tmp_path: Path
+        self, mock_garth: MagicMock, garth_dir: Path
     ) -> None:
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
         mock_garth.resume_mfa_login.side_effect = _http_error(429)
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
         auth_module._stash_pending_mfa(_pending_mfa())
 
         config = _make_config(garth_home=str(garth_dir))
@@ -277,9 +234,8 @@ class TestMFALogin:
         assert auth_module._pending_mfa is not None
 
     def test_complete_mfa_login_local_precondition_failure_keeps_challenge(
-        self, mocker: Any, tmp_path: Path
+        self, mocker: Any, mock_garth: MagicMock, tmp_path: Path
     ) -> None:
-        mocker.patch("garmin_cli.auth.garth", MagicMock())
         mocker.patch(
             "garmin_cli.auth._secure_directory",
             side_effect=GarminCliError(error="symlink", error_code="AUTH_FAILED"),
@@ -293,12 +249,9 @@ class TestMFALogin:
         assert auth_module._pending_mfa is not None
 
     def test_concurrent_cold_calls_send_single_mfa_challenge(
-        self, mocker: Any, tmp_path: Path
+        self, mock_garth: MagicMock, garth_dir: Path
     ) -> None:
         """Racing unauthenticated calls must trigger exactly one Garmin login."""
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
         n_threads = 8
         barrier = threading.Barrier(n_threads)
 
@@ -310,10 +263,8 @@ class TestMFALogin:
             time.sleep(0.1)  # keep the challenge unstashed until every caller is past its resume
             return _pending_mfa()
 
-        mock_garth = MagicMock()
         mock_garth.resume.side_effect = resume
         mock_garth.login.side_effect = login
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
 
         config = _make_config(
             garth_home=str(garth_dir), email="user@test.com", password="pass"
@@ -339,14 +290,9 @@ class TestMFALogin:
         mock_garth.login.assert_called_once()  # only one code sent to the user
 
     def test_complete_mfa_login_save_failure_reports_persistence(
-        self, mocker: Any, tmp_path: Path
+        self, mock_garth: MagicMock, garth_dir: Path
     ) -> None:
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
         mock_garth.save.side_effect = OSError("read-only")
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
         auth_module._stash_pending_mfa(_pending_mfa())
 
         config = _make_config(garth_home=str(garth_dir))
@@ -356,13 +302,11 @@ class TestMFALogin:
         assert "saving the session" in exc_info.value.error  # not blamed on the code
 
     def test_complete_mfa_login_prefers_pending_garth_home(
-        self, mocker: Any, tmp_path: Path
+        self, mock_garth: MagicMock, tmp_path: Path
     ) -> None:
         pending_dir = tmp_path / "pending_home"
         pending_dir.mkdir(mode=0o700)
 
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
         auth_module._stash_pending_mfa(
             PendingMFA(client=MagicMock(), client_state={"k": "v"}, garth_home=str(pending_dir))
         )
@@ -373,23 +317,17 @@ class TestMFALogin:
         assert mock_garth.save.call_args.args[0] == str(pending_dir)
 
     def test_complete_mfa_login_without_pending_raises_invalid_input(
-        self, mocker: Any, tmp_path: Path
+        self, mock_garth: MagicMock, tmp_path: Path
     ) -> None:
-        mocker.patch("garmin_cli.auth.garth", MagicMock())
         config = _make_config(garth_home=str(tmp_path / "garth"))
         with pytest.raises(GarminCliError) as exc_info:
             complete_mfa_login(config, "123456")
         assert exc_info.value.error_code == "INVALID_INPUT"
 
     def test_complete_mfa_login_failure_raises_auth_failed_and_consumes_state(
-        self, mocker: Any, tmp_path: Path
+        self, mock_garth: MagicMock, garth_dir: Path
     ) -> None:
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
         mock_garth.resume_mfa_login.side_effect = Exception("bad code")
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
         auth_module._stash_pending_mfa(_pending_mfa())
 
         config = _make_config(garth_home=str(garth_dir))
@@ -407,28 +345,22 @@ class TestMFALogin:
 class TestEnsureAuthenticatedSecurity:
 
     def test_raises_when_garth_home_is_symlink(
-        self, mocker: Any, tmp_path: Path
+        self, mock_garth: MagicMock, tmp_path: Path
     ) -> None:
         real_dir = tmp_path / "real_garth"
         real_dir.mkdir(mode=0o700)
         symlink_dir = tmp_path / "link_garth"
         symlink_dir.symlink_to(real_dir)
 
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
-
         config = _make_config(garth_home=str(symlink_dir))
         with pytest.raises(GarminCliError):
             ensure_authenticated(config)
 
     def test_fixes_directory_permissions_to_0o700(
-        self, mocker: Any, tmp_path: Path
+        self, mock_garth: MagicMock, tmp_path: Path
     ) -> None:
         garth_dir = tmp_path / "garth"
         garth_dir.mkdir(mode=0o755)  # too permissive
-
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
 
         config = _make_config(garth_home=str(garth_dir))
         ensure_authenticated(config)
@@ -438,14 +370,12 @@ class TestEnsureAuthenticatedSecurity:
 
     @pytest.mark.parametrize("home_name", ["new_garth", "nonexistent_garth"])
     def test_created_directory_has_0o700_permissions(
-        self, mocker: Any, tmp_path: Path, home_name: str
+        self, mock_garth: MagicMock, tmp_path: Path, home_name: str
     ) -> None:
         garth_dir = tmp_path / home_name
         assert not garth_dir.exists()
 
-        mock_garth = MagicMock()
         mock_garth.resume.side_effect = Exception("no session")  # force login path
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
 
         config = _make_config(garth_home=str(garth_dir), email="u@t.com", password="p")
         ensure_authenticated(config)
@@ -457,16 +387,10 @@ class TestEnsureAuthenticatedSecurity:
 class TestProbeTtlCache:
 
     def test_ttl_hit_skips_resume_and_probe(
-        self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, mock_garth: MagicMock, garth_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Second call within TTL must make zero resume/probe calls."""
         monkeypatch.setenv("GARMIN_CLI_AUTH_PROBE_TTL", "600")
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
-
         config = _make_config(garth_home=str(garth_dir))
 
         ensure_authenticated(config)
@@ -481,16 +405,12 @@ class TestProbeTtlCache:
         mock_garth.session_connectapi.assert_not_called()
 
     def test_token_file_change_from_another_process_re_probes(
-        self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, mock_garth: MagicMock, garth_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A login/logout elsewhere rewrites or removes the token file: no cache hit."""
         monkeypatch.setenv("GARMIN_CLI_AUTH_PROBE_TTL", "600")
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
         token_file = garth_dir / "garmin_tokens.json"
         token_file.write_text("{}")
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
         config = _make_config(garth_home=str(garth_dir))
 
         ensure_authenticated(config)
@@ -502,16 +422,10 @@ class TestProbeTtlCache:
         assert mock_garth.resume.call_count == 2
 
     def test_ttl_expiry_re_probes(
-        self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, mock_garth: MagicMock, garth_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """After TTL expires the next call must resume+probe again."""
         monkeypatch.setenv("GARMIN_CLI_AUTH_PROBE_TTL", "0.05")  # 50 ms
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
-
         config = _make_config(garth_home=str(garth_dir))
 
         ensure_authenticated(config)  # warm cache
@@ -525,16 +439,10 @@ class TestProbeTtlCache:
         assert mock_garth.session_connectapi.call_count == 1
 
     def test_ttl_zero_disables_caching(
-        self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, mock_garth: MagicMock, garth_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """TTL=0 must disable caching (probe on every call)."""
         monkeypatch.setenv("GARMIN_CLI_AUTH_PROBE_TTL", "0")
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
-
         config = _make_config(garth_home=str(garth_dir))
 
         ensure_authenticated(config)
@@ -545,7 +453,7 @@ class TestProbeTtlCache:
         assert mock_garth.session_connectapi.call_count == 3
 
     def test_different_garth_home_re_probes(
-        self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, mock_garth: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A different garth_home must trigger a fresh resume+probe."""
         monkeypatch.setenv("GARMIN_CLI_AUTH_PROBE_TTL", "600")
@@ -554,9 +462,6 @@ class TestProbeTtlCache:
         garth_dir_a.mkdir(mode=0o700)
         garth_dir_b = tmp_path / "garth_b"
         garth_dir_b.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
 
         config_a = _make_config(garth_home=str(garth_dir_a))
         config_b = _make_config(garth_home=str(garth_dir_b))
@@ -570,17 +475,12 @@ class TestProbeTtlCache:
         assert mock_garth.session_connectapi.call_count == 1
 
     def test_auth_failure_invalidates_cache(
-        self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, mock_garth: MagicMock, garth_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """After a probe failure the cache must be cleared so the NEXT call re-probes."""
         monkeypatch.setenv("GARMIN_CLI_AUTH_PROBE_TTL", "600")
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
         # First probe fails with 401.
         mock_garth.session_connectapi.side_effect = _http_error(401)
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
         config = _make_config(
             garth_home=str(garth_dir), email="u@t.com", password="p"
         )
@@ -612,16 +512,10 @@ class TestProbeTtlCache:
         assert mock_garth.session_connectapi.call_count == 1
 
     def test_login_invalidates_cache(
-        self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, mock_garth: MagicMock, garth_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A login to another home replaces the session, so the first home must re-probe."""
         monkeypatch.setenv("GARMIN_CLI_AUTH_PROBE_TTL", "600")
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
-
         config = _make_config(garth_home=str(garth_dir))
         ensure_authenticated(config)
         assert mock_garth.resume.call_count == 1
@@ -639,15 +533,10 @@ class TestProbeTtlCache:
         assert mock_garth.session_connectapi.call_count == 1
 
     def test_cache_hit_skips_directory_security_check(
-        self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, mocker: Any, mock_garth: MagicMock, garth_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The directory security check runs on cache misses only."""
         monkeypatch.setenv("GARMIN_CLI_AUTH_PROBE_TTL", "600")
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
         secure = mocker.patch("garmin_cli.auth.ensure_secure_directory")
 
         config = _make_config(garth_home=str(garth_dir))
@@ -662,12 +551,11 @@ class TestProbeTtlCache:
 class TestProbeSessionStatusReadOnly:
 
     def test_insecure_permissions_are_reported_not_repaired(
-        self, mocker: Any, tmp_path: Path
+        self, mock_garth: MagicMock, tmp_path: Path
     ) -> None:
         garth_dir = tmp_path / "garth"
         garth_dir.mkdir()
         garth_dir.chmod(0o755)
-        mocker.patch("garmin_cli.auth.garth", MagicMock())
 
         result = probe_session_status(_make_config(garth_home=str(garth_dir)))
 
@@ -675,10 +563,7 @@ class TestProbeSessionStatusReadOnly:
         # The probe is a read surface: it must not chmod the directory.
         assert stat.S_IMODE(garth_dir.stat().st_mode) == 0o755
 
-    def test_probe_uses_read_only_resume(self, mocker: Any, tmp_path: Path) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
-
+    def test_probe_uses_read_only_resume(self, mock_garth: MagicMock, tmp_path: Path) -> None:
         probe_session_status(_make_config(garth_home=str(tmp_path)))
 
         mock_garth.resume.assert_called_once_with(str(tmp_path), read_only=True)
@@ -701,22 +586,17 @@ class TestProbeSessionStatusReadOnly:
         assert result.authenticated is False
         assert result.error_code == "AUTH_FAILED"
         garmin_cls.assert_not_called()
-        from garmin_cli import backend
-
         assert backend._backend is None
 
 
 class TestConcurrencySafety:
 
     def test_concurrent_calls_do_not_double_login(
-        self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, mock_garth: MagicMock, garth_dir: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Concurrent ensure_authenticated calls from multiple threads must not
         cause duplicate logins — the probe cache stops the extra calls."""
         monkeypatch.setenv("GARMIN_CLI_AUTH_PROBE_TTL", "600")
-        garth_dir = tmp_path / "garth"
-        garth_dir.mkdir(mode=0o700)
-
         # First call succeeds and warms the cache; subsequent calls (which
         # arrive concurrently after the first returns) should hit the cache.
         resume_count = 0
@@ -727,9 +607,7 @@ class TestConcurrencySafety:
             with resume_lock:
                 resume_count += 1
 
-        mock_garth = MagicMock()
         mock_garth.resume.side_effect = _fake_resume
-        mocker.patch("garmin_cli.auth.garth", mock_garth)
 
         config = _make_config(garth_home=str(garth_dir))
         n_threads = 8

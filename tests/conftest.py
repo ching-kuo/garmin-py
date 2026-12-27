@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import inspect
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 from click.testing import CliRunner
@@ -87,14 +86,6 @@ def _reset_personal_api(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
     monkeypatch.setattr(personal_api, "_cached", None)
     if "e2e" not in request.keywords:
         monkeypatch.delenv(personal_api.API_KEY_ENV, raising=False)
-
-
-@pytest.fixture()
-def mock_garth(mocker: Any) -> MagicMock:
-    """Patch the entire garth module with a MagicMock."""
-    mock = mocker.MagicMock(name="garth")
-    mocker.patch.dict("sys.modules", {"garth": mock})
-    return mock
 
 
 @pytest.fixture()
@@ -273,19 +264,9 @@ def sample_activity_raw() -> dict:
 
 
 @pytest.fixture()
-def sample_activities_list_raw() -> list[dict]:
+def sample_activities_list_raw(sample_activity_raw: dict) -> list[dict]:
     return [
-        {
-            "activityId": 12345678,
-            "startTimeLocal": "2026-03-11T07:30:00",
-            "activityName": "Morning Run",
-            "activityType": {"typeKey": "running"},
-            "distance": 10000.0,
-            "duration": 3600.0,
-            "averageHR": 155,
-            "calories": 650,
-            "elevationGain": 120.0,
-        },
+        sample_activity_raw,
         {
             "activityId": 12345679,
             "startTimeLocal": "2026-03-10T06:00:00",
@@ -392,13 +373,9 @@ def sample_workout_alt_raw() -> dict:
 
 
 @pytest.fixture()
-def sample_workout_detail_raw() -> dict:
+def sample_workout_detail_raw(sample_workout_raw: dict) -> dict:
     return {
-        "workoutId": 987654,
-        "workoutName": "Tempo Run",
-        "sportType": {"sportTypeKey": "running"},
-        "estimatedDurationInSecs": 3600,
-        "description": "4x10min at threshold pace",
+        **sample_workout_raw,
         "workoutSegments": [
             {
                 "workoutSteps": [
@@ -430,15 +407,9 @@ def sample_workout_detail_raw() -> dict:
 
 
 @pytest.fixture()
-def sample_workouts_list_raw() -> list[dict]:
+def sample_workouts_list_raw(sample_workout_raw: dict) -> list[dict]:
     return [
-        {
-            "workoutId": 987654,
-            "workoutName": "Tempo Run",
-            "sportType": {"sportTypeKey": "running"},
-            "estimatedDurationInSecs": 3600,
-            "description": "4x10min at threshold pace",
-        },
+        sample_workout_raw,
         {
             "workoutId": 987655,
             "workoutName": "Long Ride",

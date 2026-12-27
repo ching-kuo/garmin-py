@@ -21,21 +21,22 @@ from garmin_cli.exceptions import GarminCliError
 from tests.helpers import make_http_error as _http_error
 
 
+@pytest.fixture
+def mock_garth(mocker: Any) -> MagicMock:
+    return mocker.patch("garmin_cli.endpoints.performance.garth")
+
+
 class TestGetPersonalRecords:
 
-    def test_uses_typed_upstream_helper(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
+    def test_uses_typed_upstream_helper(self, mock_garth: MagicMock) -> None:
         mock_garth.get_personal_records.return_value = [{"typeId": 1, "value": 219.76}]
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
 
         result = get_personal_records()
         assert result == [{"typeId": 1, "value": 219.76}]
         mock_garth.get_personal_records.assert_called_once_with()
 
-    def test_none_response_coalesces_to_empty_list(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
+    def test_none_response_coalesces_to_empty_list(self, mock_garth: MagicMock) -> None:
         mock_garth.get_personal_records.return_value = None
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
 
         assert get_personal_records() == []
 
@@ -46,8 +47,7 @@ class TestGetZoneTables:
     def _no_fan_out_delay(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("GARMIN_CLI_DAILY_CALL_DELAY", "0")
 
-    def test_reads_hr_v2_and_per_sport_power_zones(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
+    def test_reads_hr_v2_and_per_sport_power_zones(self, mock_garth: MagicMock) -> None:
         responses = {
             "/biometric-service/heartRateZones/v2": [{"sport": "DEFAULT", "zone1Floor": 118}],
             "/biometric-service/powerZones/sport/CYCLING": {"sport": "CYCLING", "zone1Floor": 0.0},
@@ -59,7 +59,6 @@ class TestGetZoneTables:
             return responses[path]
 
         mock_garth.connectapi.side_effect = connectapi
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
 
         result = get_zone_tables()
 
@@ -71,15 +70,13 @@ class TestGetZoneTables:
         hr_call = next(c for c in mock_garth.connectapi.call_args_list if "heartRateZones" in c.args[0])
         assert hr_call.kwargs["params"] == {"generateDefaults": "false"}
 
-    def test_rejected_power_table_is_missing_and_hr_rows_remain(self, mocker: Any) -> None:
+    def test_rejected_power_table_is_missing_and_hr_rows_remain(self, mock_garth: MagicMock) -> None:
         def connectapi(path: str, params: Any = None) -> Any:
             if path.endswith("RUNNING"):
                 raise _http_error(400)
             return {"sport": "CYCLING"} if "powerZones" in path else [{"sport": "DEFAULT"}]
 
-        mock_garth = MagicMock()
         mock_garth.connectapi.side_effect = connectapi
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
 
         assert get_zone_tables() == {"heart_rate": [{"sport": "DEFAULT"}], "power": [{"sport": "CYCLING"}]}
 
@@ -94,15 +91,13 @@ class TestGetZoneTables:
             get_zone_tables()
         assert exc_info.value.error_code == "RATE_LIMITED"
 
-    def test_power_errors_other_than_not_found_propagate(self, mocker: Any) -> None:
+    def test_power_errors_other_than_not_found_propagate(self, mock_garth: MagicMock) -> None:
         def connectapi(path: str, params: Any = None) -> Any:
             if "powerZones" in path:
                 raise _http_error(403)
             return []
 
-        mock_garth = MagicMock()
         mock_garth.connectapi.side_effect = connectapi
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
 
         with pytest.raises(GarminCliError) as exc_info:
             get_zone_tables()
@@ -118,10 +113,8 @@ class TestGetZoneTables:
         pytest.param("connectapi", lambda: get_vo2max(date(2026, 3, 11)), id="vo2max"),
     ],
 )
-def test_http_404_raises_not_found_code(mocker: Any, garth_method: str, call: Callable[[], Any]) -> None:
-    mock_garth = MagicMock()
+def test_http_404_raises_not_found_code(mock_garth: MagicMock, garth_method: str, call: Callable[[], Any]) -> None:
     getattr(mock_garth, garth_method).side_effect = _http_error(404)
-    mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
 
     with pytest.raises(GarminCliError) as exc_info:
         call()
@@ -135,10 +128,8 @@ def test_http_404_raises_not_found_code(mocker: Any, garth_method: str, call: Ca
         pytest.param(lambda: get_vo2max(date(2026, 3, 11)), id="vo2max"),
     ],
 )
-def test_http_500_raises_server_error_code(mocker: Any, call: Callable[[], Any]) -> None:
-    mock_garth = MagicMock()
+def test_http_500_raises_server_error_code(mocker: Any, mock_garth: MagicMock, call: Callable[[], Any]) -> None:
     mock_garth.connectapi.side_effect = [_http_error(500)] * 4
-    mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
     mocker.patch("time.sleep")
 
     with pytest.raises(GarminCliError) as exc_info:
@@ -164,10 +155,8 @@ def test_http_500_raises_server_error_code(mocker: Any, call: Callable[[], Any])
         ),
     ],
 )
-def test_uses_verified_endpoint(mocker: Any, call: Callable[[], Any], expected_parts: list[str]) -> None:
-    mock_garth = MagicMock()
+def test_uses_verified_endpoint(mock_garth: MagicMock, call: Callable[[], Any], expected_parts: list[str]) -> None:
     mock_garth.connectapi.return_value = {}
-    mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
 
     call()
     call_str = str(mock_garth.connectapi.call_args)
@@ -192,30 +181,24 @@ class TestGetVo2max:
 class TestGetAllThresholds:
 
     def test_wrapped_payload_still_returns_threshold_dict(
-        self, mocker: Any, sample_all_thresholds_raw: Any
+        self, mock_garth: MagicMock, sample_all_thresholds_raw: Any
     ) -> None:
-        mock_garth = MagicMock()
         mock_garth.connectapi.return_value = sample_all_thresholds_raw
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
 
         result = get_all_thresholds()
         assert isinstance(result, dict)
         assert list(result) == ["thresholds"]
 
-    def test_http_500_raises_server_error_code(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
+    def test_http_500_raises_server_error_code(self, mocker: Any, mock_garth: MagicMock) -> None:
         mock_garth.connectapi.side_effect = [_http_error(500)] * 8
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
         mocker.patch("time.sleep")
 
         with pytest.raises(GarminCliError) as exc_info:
             get_all_thresholds()
         assert exc_info.value.error_code == "SERVER_ERROR"
 
-    def test_empty_payloads_return_empty_threshold_list(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
+    def test_empty_payloads_return_empty_threshold_list(self, mock_garth: MagicMock) -> None:
         mock_garth.connectapi.return_value = {}
-        mocker.patch("garmin_cli.endpoints.performance.garth", mock_garth)
 
         result = get_all_thresholds()
         assert isinstance(result, dict)  # a UserDict would compare equal too

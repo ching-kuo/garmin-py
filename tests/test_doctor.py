@@ -11,12 +11,14 @@ from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 from typing import Any
 
+import click
 import pytest
 from click.testing import CliRunner
 
 from garmin_cli.auth import SessionProbeResult
 from garmin_cli.exceptions import GarminCliError
-from tests.helpers import make_requests_http_error
+from garmin_cli.read_only import READ_ONLY_FALSE, READ_ONLY_TRUE
+from tests.helpers import make_requests_http_error, require_mcp
 from garmin_cli.bearer_token import BEARER_ENV, BEARER_TOKEN_HINT, MIN_BEARER_TOKEN_LENGTH
 from garmin_cli.cli import cli
 from garmin_cli.config import CliConfig
@@ -38,7 +40,6 @@ from garmin_cli.doctor import (
 
 def _secure_home(path: Path, *, token: bool = True) -> None:
     path.mkdir(mode=0o700)
-    path.chmod(0o700)
     if token:
         (path / "garmin_tokens.json").write_text("{}")
         (path / "garmin_tokens.json").chmod(0o600)
@@ -285,10 +286,6 @@ def test_write_surface_reports_read_only_mode(monkeypatch: Any) -> None:
 
 
 def test_read_only_vocabulary_matches_click() -> None:
-    import click
-
-    from garmin_cli.read_only import READ_ONLY_FALSE, READ_ONLY_TRUE
-
     states = getattr(click.types.BoolParamType(), "bool_states", None)
     if states is None:
         pytest.skip("this click version does not expose bool_states")
@@ -449,15 +446,13 @@ def test_require_mcp_skips_outside_the_pyproject_range(
     mocker: Any, installed: str | None, skips: bool
 ) -> None:
     # The test-suite gate shares doctor's range, which the test above pins to pyproject.
-    from tests import helpers
-
     mocker.patch("garmin_cli.doctor._installed_version", return_value=installed)
     if skips:
         with pytest.raises(pytest.skip.Exception) as exc_info:
-            helpers.require_mcp()
+            require_mcp()
         assert exc_info.value.allow_module_level
     else:
-        helpers.require_mcp()
+        require_mcp()
 
 
 def test_doctor_cli_healthy_fast_path_exits_zero(tmp_path: Path, mocker: Any) -> None:

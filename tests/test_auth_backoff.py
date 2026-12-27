@@ -294,10 +294,7 @@ def test_waiter_reports_non_auth_probe_failure_instead_of_logging_in(
     _peer_logs_in_during_first_resume(garth, config.garth_home, later_resumes_work=True)
     garth.session_connectapi.side_effect = _http_error(500)
 
-    with pytest.raises(GarminCliError) as exc_info:
-        ensure_authenticated(config)
-
-    assert exc_info.value.error_code == "SERVER_ERROR"
+    assert _auth_error(config).error_code == "SERVER_ERROR"
     garth.login.assert_not_called()
 
 

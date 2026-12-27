@@ -21,13 +21,6 @@ from garmin_cli.services.activities import (
 _SERVICE = "garmin_cli.services.activities"
 
 
-def _type_key(activity: dict[str, Any]) -> str | None:
-    activity_type = activity.get("activityType")
-    if isinstance(activity_type, dict):
-        return activity_type.get("typeKey")
-    return None
-
-
 class _Recorder:
     """Records which splits endpoint each activity id was routed to."""
 
@@ -55,15 +48,13 @@ def _serialize_laps(
 @pytest.fixture
 def rec(mocker: Any) -> _Recorder:
     recorder = _Recorder()
-    mocker.patch(f"{_SERVICE}.activity_type_key", _type_key)
     mocker.patch(f"{_SERVICE}.get_activity_splits", recorder.splits)
     mocker.patch(f"{_SERVICE}.get_activity_typed_splits", recorder.typed)
     mocker.patch(f"{_SERVICE}.serialize_activity_laps", _serialize_laps)
     return recorder
 
 
-def _multisport(mocker: Any, parent: bool, children: list[dict[str, Any]]) -> Any:
-    mocker.patch(f"{_SERVICE}.is_multisport_parent", return_value=parent)
+def _multisport(mocker: Any, children: list[dict[str, Any]]) -> Any:
     return mocker.patch(f"{_SERVICE}.get_multisport_children", return_value=children)
 
 
@@ -90,7 +81,7 @@ class TestFetchOneActivityLaps:
 
 class TestFetchLapsForActivity:
     def test_non_multisport_delegates_to_single(self, mocker: Any, rec: _Recorder) -> None:
-        _multisport(mocker, False, [])
+        _multisport(mocker, [])
         activity = {"activityType": {"typeKey": "running"}}
         rows, _profile = fetch_laps_for_activity(activity, 10)
         assert rec.splits_calls == [10]
@@ -141,7 +132,7 @@ class TestFetchLapsForActivity:
         leg_indexes: set[int],
     ) -> None:
         parent = {"activityType": {"typeKey": "multi_sport"}}
-        _multisport(mocker, True, children)
+        _multisport(mocker, children)
         rows, _profile = fetch_laps_for_activity(parent, parent_id)
         assert {row["leg_index"] for row in rows} == leg_indexes
         # parent id never fetched; each child fetched once
@@ -149,7 +140,7 @@ class TestFetchLapsForActivity:
         assert rec.typed_calls == typed_calls
 
     def test_multisport_parent_without_children_falls_back_to_single(self, mocker: Any, rec: _Recorder) -> None:
-        _multisport(mocker, True, [])
+        _multisport(mocker, [])
         parent = {"activityType": {"typeKey": "multi_sport"}}
         rows, _profile = fetch_laps_for_activity(parent, 400)
         assert rec.splits_calls == [400]
@@ -161,7 +152,7 @@ class TestFetchLapsForActivity:
             {"activityId": 501, "activityType": {"typeKey": "cycling"}},
             {"activityId": 502, "activityType": {"typeKey": "running"}},
         ]
-        get_children = _multisport(mocker, True, children)
+        get_children = _multisport(mocker, children)
         rows, _profile = fetch_laps_for_activity(parent, 500, children=children)
         get_children.assert_not_called()
         assert rec.splits_calls == [501, 502]

@@ -11,9 +11,11 @@ from tests.helpers import require_mcp
 
 require_mcp()
 
+from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
+
 from garmin_cli.exceptions import GarminCliError  # noqa: E402
 from garmin_cli.mcp_server import create_mcp_server  # noqa: E402
-from tests.test_mcp_tools.support import _call, _config  # noqa: E402
+from tests.test_mcp_tools.support import _call, _config, _tool_annotations  # noqa: E402
 
 
 def _source_row() -> dict[str, Any]:
@@ -33,13 +35,17 @@ def _plan() -> dict:
     }
 
 
-def _annotations(server: Any, name: str) -> Any:
-    return server._tool_manager.get_tool(name).annotations
+def _reschedule(expected_date: str = "2026-07-05") -> dict:
+    return _call(
+        create_mcp_server(_config()),
+        "training_plan_reschedule",
+        {"schedule_id": 50, "expected_date": expected_date, "new_date": "2026-07-10"},
+    )
 
 
 def test_plan_tool_annotations() -> None:
     server = create_mcp_server(_config())
-    assert _annotations(server, "training_plan_preview").read_only_hint is True
+    assert _tool_annotations(server, "training_plan_preview").read_only_hint is True
 
 
 def test_preview_is_read_only_and_returns_keep(mocker: Any) -> None:
@@ -270,6 +276,14 @@ def test_reschedule_failed_schedule_that_may_have_landed_is_unknown(mocker: Any)
     unschedule.assert_not_called()
 
 
+def _interval_plan() -> dict:
+    plan = _workout_plan()
+    plan["entries"][0]["workout"].update(
+        {"name": "Easy Run", "steps": [{"type": "interval", "duration": {"type": "time", "value": 300}}]}
+    )
+    return plan
+
+
 def test_apply_keeps_new_template_if_schedule_cleanup_fails(mocker: Any) -> None:
     mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
     mocker.patch(
@@ -290,25 +304,9 @@ def test_apply_keeps_new_template_if_schedule_cleanup_fails(mocker: Any) -> None
         side_effect=GarminCliError("cleanup failed", "SERVER_ERROR"),
     )
     delete = mocker.patch("garmin_cli.services.plan_apply.delete_workout")
-    plan = {
-        "name": "July block",
-        "start_date": "2026-07-01",
-        "end_date": "2026-07-14",
-        "entries": [
-            {
-                "entry_id": "run-1",
-                "date": "2026-07-10",
-                "workout": {
-                    "name": "Easy Run",
-                    "sport": "running",
-                    "steps": [{"type": "interval", "duration": {"type": "time", "value": 300}}],
-                },
-            }
-        ],
-    }
     server = create_mcp_server(_config())
 
-    result = _call(server, "training_plan_apply", {"plan": plan})
+    result = _call(server, "training_plan_apply", {"plan": _interval_plan()})
 
     assert result["outcome"] == "unknown"
     assert [error["error_code"] for error in result["errors"]] == ["SERVER_ERROR"]
@@ -317,17 +315,6 @@ def test_apply_keeps_new_template_if_schedule_cleanup_fails(mocker: Any) -> None
 
 def test_apply_equivalent_inline_workout_is_a_no_op(mocker: Any) -> None:
     mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
-    inline = {
-        "name": "Easy Run",
-        "sport": "running",
-        "steps": [{"type": "interval", "duration": {"type": "time", "value": 300}}],
-    }
-    plan = {
-        "name": "July block",
-        "start_date": "2026-07-01",
-        "end_date": "2026-07-14",
-        "entries": [{"entry_id": "run-1", "date": "2026-07-10", "workout": inline}],
-    }
     mocker.patch(
         "garmin_cli.services.schedule_writes.get_calendar_range",
         return_value=[{"date": "2026-07-10", "workoutId": 10, "workoutScheduleId": 99}],
@@ -362,7 +349,7 @@ def test_apply_equivalent_inline_workout_is_a_no_op(mocker: Any) -> None:
     schedule = mocker.patch("garmin_cli.services.plan_apply.schedule_workout")
     server = create_mcp_server(_config())
 
-    result = _call(server, "training_plan_apply", {"plan": plan})
+    result = _call(server, "training_plan_apply", {"plan": _interval_plan()})
 
     assert result["complete"] is True, result
     assert result["outcome"] == "no_op"
@@ -392,17 +379,8 @@ def test_reschedule_existing_destination_removes_source(mocker: Any, expected_da
     )
     schedule = mocker.patch("garmin_cli.services.plan_reschedule.schedule_workout")
     unschedule = mocker.patch("garmin_cli.services.plan_reschedule.unschedule_workout")
-    server = create_mcp_server(_config())
 
-    result = _call(
-        server,
-        "training_plan_reschedule",
-        {
-            "schedule_id": 50,
-            "expected_date": expected_date,
-            "new_date": "2026-07-10",
-        },
-    )
+    result = _reschedule(expected_date)
 
     assert result["outcome"] == "complete", result
     schedule.assert_not_called()
@@ -443,13 +421,8 @@ def test_reschedule_existing_destination_rechecks_a_failed_unschedule(
         "garmin_cli.services.plan_reschedule.unschedule_workout",
         side_effect=make_failure(),
     )
-    server = create_mcp_server(_config())
 
-    result = _call(
-        server,
-        "training_plan_reschedule",
-        {"schedule_id": 50, "expected_date": "2026-07-05", "new_date": "2026-07-10"},
-    )
+    result = _reschedule()
 
     assert result["outcome"] == outcome
     assert result["complete"] is (outcome == "complete")
@@ -473,11 +446,7 @@ def test_reschedule_reports_non_garmin_failures_of_source_and_compensation_unsch
         "garmin_cli.services.plan_reschedule.unschedule_workout", side_effect=RuntimeError("boom")
     )
 
-    result = _call(
-        create_mcp_server(_config()),
-        "training_plan_reschedule",
-        {"schedule_id": 50, "expected_date": "2026-07-05", "new_date": "2026-07-10"},
-    )
+    result = _reschedule()
 
     assert result["outcome"] == "unknown"
     assert result["operations"] == [
@@ -509,11 +478,7 @@ def test_reschedule_failed_verification_read_keeps_the_source(
     mocker.patch("garmin_cli.services.plan_reschedule.schedule_workout", return_value=returned)
     unschedule = mocker.patch("garmin_cli.services.plan_reschedule.unschedule_workout")
 
-    result = _call(
-        create_mcp_server(_config()),
-        "training_plan_reschedule",
-        {"schedule_id": 50, "expected_date": "2026-07-05", "new_date": "2026-07-10"},
-    )
+    result = _reschedule()
 
     assert result["outcome"] == outcome
     assert result["operations"] == [operation]
@@ -522,8 +487,6 @@ def test_reschedule_failed_verification_read_keeps_the_source(
 
 
 def test_reschedule_negative_id_gets_the_positive_integer_message() -> None:
-    from mcp.server.mcpserver.exceptions import ToolError
-
     with pytest.raises(ToolError, match="schedule_id must be a positive integer, got -1"):
         _call(
             create_mcp_server(_config()),
@@ -547,11 +510,7 @@ def test_reschedule_ignores_a_logged_activity_on_the_destination(mocker: Any) ->
     )
     unschedule = mocker.patch("garmin_cli.services.plan_reschedule.unschedule_workout")
 
-    result = _call(
-        create_mcp_server(_config()),
-        "training_plan_reschedule",
-        {"schedule_id": 50, "expected_date": "2026-07-05", "new_date": "2026-07-10"},
-    )
+    result = _reschedule()
 
     assert result["outcome"] == "complete", result
     schedule.assert_called_once()
@@ -590,17 +549,8 @@ def test_reschedule_cleans_unverified_destination(
     unschedule = mocker.patch(
         "garmin_cli.services.plan_reschedule.unschedule_workout", side_effect=cleanup_failure
     )
-    server = create_mcp_server(_config())
 
-    result = _call(
-        server,
-        "training_plan_reschedule",
-        {
-            "schedule_id": 50,
-            "expected_date": "2026-07-05",
-            "new_date": "2026-07-10",
-        },
-    )
+    result = _reschedule()
 
     assert result["outcome"] == outcome
     assert result["operations"] == [operation]
@@ -621,17 +571,8 @@ def test_reschedule_keeps_source_when_destination_id_is_unavailable(mocker: Any)
     )
     mocker.patch("garmin_cli.services.plan_reschedule.schedule_workout", return_value={})
     unschedule = mocker.patch("garmin_cli.services.plan_reschedule.unschedule_workout")
-    server = create_mcp_server(_config())
 
-    result = _call(
-        server,
-        "training_plan_reschedule",
-        {
-            "schedule_id": 50,
-            "expected_date": "2026-07-05",
-            "new_date": "2026-07-10",
-        },
-    )
+    result = _reschedule()
 
     assert result["outcome"] == "unknown"
     assert result["conflicts"] == [{"reason": "destination_schedule_id_unavailable"}]

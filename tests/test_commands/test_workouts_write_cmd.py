@@ -79,7 +79,7 @@ class TestWorkoutCreateCommand:
         "args", [["workout", "create", "--dry-run"], ["workout", "update", "12345", "--dry-run"]]
     )
     def test_dry_run_rejects_csv_before_reading_input(
-        self, mocker: Any, tmp_path: Any, args: list[str]
+        self, mocker: Any, args: list[str]
     ) -> None:
         read = mocker.patch("garmin_cli.commands.workouts.read_workout_input")
         auth = mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
@@ -103,14 +103,6 @@ class TestWorkoutCreateCommand:
     def test_create_json_ok_true(self, mocker: Any, tmp_path: Any) -> None:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mocker.patch(
-            "garmin_cli.commands.workouts.read_workout_input",
-            return_value=_SAMPLE_WORKOUT_PAYLOAD,
-        )
-        mocker.patch(
-            "garmin_cli.commands.workouts.validate_workout_input",
-            return_value=[],
-        )
-        mocker.patch(
             "garmin_cli.commands.workouts.create_workout",
             return_value=_SAMPLE_CREATED_WORKOUT,
         )
@@ -128,14 +120,6 @@ class TestWorkoutCreateCommand:
         self, mocker: Any, tmp_path: Any
     ) -> None:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.workouts.read_workout_input",
-            return_value=_SAMPLE_WORKOUT_PAYLOAD,
-        )
-        mocker.patch(
-            "garmin_cli.commands.workouts.validate_workout_input",
-            return_value=[],
-        )
         garmin_shaped = {"workoutName": "Morning Run", "sportType": {"sportTypeId": 1}}
         mock_build = mocker.patch(
             "garmin_cli.commands.workouts.build_garmin_payload",
@@ -288,19 +272,7 @@ class TestWorkoutUpdateCommand:
             "garmin_cli.commands.workouts.get_workout",
             return_value=copy.deepcopy(_SAMPLE_EXISTING_WORKOUT),
         )
-        mocker.patch(
-            "garmin_cli.commands.workouts.read_workout_input",
-            return_value={"name": "New Name"},
-        )
-        mocker.patch(
-            "garmin_cli.commands.workouts.validate_workout_input",
-            return_value=[],
-        )
         merged = {**_SAMPLE_EXISTING_WORKOUT, "workoutName": "New Name"}
-        mocker.patch(
-            "garmin_cli.commands.workouts.merge_workout_payload",
-            return_value=(copy.deepcopy(merged), []),
-        )
         mock_update = mocker.patch(
             "garmin_cli.commands.workouts.update_workout",
             return_value=None,
@@ -320,18 +292,6 @@ class TestWorkoutUpdateCommand:
         mock_get = mocker.patch(
             "garmin_cli.commands.workouts.get_workout",
             return_value=copy.deepcopy(_SAMPLE_EXISTING_WORKOUT),
-        )
-        mocker.patch(
-            "garmin_cli.commands.workouts.read_workout_input",
-            return_value={"name": "New Name"},
-        )
-        mocker.patch(
-            "garmin_cli.commands.workouts.validate_workout_input",
-            return_value=[],
-        )
-        mocker.patch(
-            "garmin_cli.commands.workouts.merge_workout_payload",
-            return_value=(copy.deepcopy(_SAMPLE_EXISTING_WORKOUT), []),
         )
         mock_update = mocker.patch(
             "garmin_cli.commands.workouts.update_workout",

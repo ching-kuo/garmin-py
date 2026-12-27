@@ -7,9 +7,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from click.testing import CliRunner
 
 from garmin_cli.cli import cli
+from garmin_cli.commands.plan import _dates_to_strings
 from tests.helpers import make_http_error, require_mcp
 
 PLAN = {
@@ -57,36 +59,29 @@ def _plan_file(tmp_path: Path, plan: dict[str, Any] = PLAN) -> str:
     return str(path)
 
 
-def _patch_calendar(mocker: Any) -> None:
-    mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", return_value=CALENDAR_RAW)
+def _patch_calendar(mocker: Any, rows: list[dict[str, Any]] = CALENDAR_RAW) -> None:
+    mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", return_value=rows)
     mocker.patch("garmin_cli.services.plan_apply.get_workout", return_value=WORKOUT_RAW)
 
 
 class TestYamlDates:
 
     def test_shared_anchor_converts_once_and_stays_shared(self) -> None:
-        from garmin_cli.commands.plan import _dates_to_strings
-
         shared = {"expected_date": date(2026, 7, 9)}
         converted = _dates_to_strings({"a": shared, "b": [shared]})
         assert converted["a"] == {"expected_date": "2026-07-09"}
         assert converted["b"][0] is converted["a"]
 
     def test_nested_aliases_do_not_blow_up(self) -> None:
-        from garmin_cli.commands.plan import _dates_to_strings
-
         lines = ["l0: &l0 [2026-07-10, 2026-07-10]"]
         lines += [f"l{n}: &l{n} [*l{n - 1}, *l{n - 1}]" for n in range(1, 13)]
-        import yaml
-
         converted = _dates_to_strings(yaml.safe_load("\n".join(lines)))
         assert converted["l0"] == ["2026-07-10", "2026-07-10"]
         assert converted["l12"][0] is converted["l12"][1] is converted["l11"]
 
     def test_shared_inline_workout_anchor_previews(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands.plan.ensure_authenticated")
-        mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", return_value=[])
-        mocker.patch("garmin_cli.services.plan_apply.get_workout", return_value=WORKOUT_RAW)
+        _patch_calendar(mocker, [])
         yaml_text = (
             "name: Shared\nstart_date: 2026-07-01\nend_date: 2026-07-14\nentries:\n"
             "  - {entry_id: a, date: 2026-07-10, workout: &w {name: Easy, sport: running,"
@@ -145,22 +140,14 @@ class TestPreview:
 
     def test_conflict_exits_1_with_the_result(self, mocker: Any, tmp_path: Path) -> None:
         mocker.patch("garmin_cli.commands.plan.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.services.schedule_writes.get_calendar_range",
-            return_value=[{"date": "2026-07-10", "workoutId": 77, "workoutScheduleId": 5}],
-        )
-        mocker.patch("garmin_cli.services.plan_apply.get_workout", return_value=WORKOUT_RAW)
+        _patch_calendar(mocker, [{"date": "2026-07-10", "workoutId": 77, "workoutScheduleId": 5}])
         result = _invoke(["plan", "preview", _plan_file(tmp_path)])
         assert result.exit_code == 1
         assert "destination_occupied" in result.stdout
 
     def test_incomplete_json_result_is_ok_envelope_with_exit_1(self, mocker: Any, tmp_path: Path) -> None:
         mocker.patch("garmin_cli.commands.plan.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.services.schedule_writes.get_calendar_range",
-            return_value=[{"date": "2026-07-10", "workoutId": 77, "workoutScheduleId": 5}],
-        )
-        mocker.patch("garmin_cli.services.plan_apply.get_workout", return_value=WORKOUT_RAW)
+        _patch_calendar(mocker, [{"date": "2026-07-10", "workoutId": 77, "workoutScheduleId": 5}])
         result = _invoke(["--json", "plan", "preview", _plan_file(tmp_path)])
         envelope = json.loads(result.stdout)
         assert (result.exit_code, envelope["ok"], envelope["data"][0]["complete"]) == (1, True, False)
@@ -455,51 +442,43 @@ class TestReconcile:
 class TestMcpParity:
     """The CLI prints exactly what the MCP tool returns for the same Garmin state."""
 
-    def test_preview(self, mocker: Any, tmp_path: Path) -> None:
+    @pytest.fixture
+    def mcp_call(self) -> Any:
         require_mcp()
         from garmin_cli.mcp_server import create_mcp_server
         from tests.test_mcp_tools.support import _call, _config
 
+        return lambda tool, args: _call(create_mcp_server(_config()), tool, args)
+
+    def test_preview(self, mocker: Any, tmp_path: Path, mcp_call: Any) -> None:
         mocker.patch("garmin_cli.commands.plan.ensure_authenticated")
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         _patch_calendar(mocker)
         cli_data = json.loads(_invoke(["--json", "plan", "preview", _plan_file(tmp_path)]).stdout)["data"][0]
-        assert cli_data == _call(create_mcp_server(_config()), "training_plan_preview", {"plan": PLAN})
+        assert cli_data == mcp_call("training_plan_preview", {"plan": PLAN})
 
-    def test_apply(self, mocker: Any, tmp_path: Path) -> None:
-        require_mcp()
-        from garmin_cli.mcp_server import create_mcp_server
-        from tests.test_mcp_tools.support import _call, _config
-
+    def test_apply(self, mocker: Any, tmp_path: Path, mcp_call: Any) -> None:
         mocker.patch("garmin_cli.commands.plan.ensure_authenticated")
         mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
         mocker.patch("garmin_cli.commands.plan.apply_training_plan", return_value=ROLLED_BACK)
         mocker.patch("garmin_cli.mcp_tools.training_plan.apply_training_plan", return_value=ROLLED_BACK)
         cli_data = json.loads(_invoke(["--json", "plan", "apply", _plan_file(tmp_path), "--yes"]).stdout)["data"][0]
-        assert cli_data == _call(create_mcp_server(_config()), "training_plan_apply", {"plan": PLAN})
+        assert cli_data == mcp_call("training_plan_apply", {"plan": PLAN})
 
-    def test_reschedule(self, mocker: Any) -> None:
-        require_mcp()
-        from garmin_cli.mcp_server import create_mcp_server
-        from tests.test_mcp_tools.support import _call, _config
-
+    def test_reschedule(self, mocker: Any, mcp_call: Any) -> None:
         mocker.patch("garmin_cli.commands.plan.ensure_authenticated")
         mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
         # The source is gone from its expected date: both refuse with the same conflict.
         mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", return_value=[])
         cli_out = _invoke(["--json", *TestReschedule.ARGS, "--yes"])
-        mcp_data = _call(
-            create_mcp_server(_config()), "training_plan_reschedule",
+        mcp_data = mcp_call(
+            "training_plan_reschedule",
             {"schedule_id": 42, "new_date": "2026-07-12", "expected_date": "2026-07-10"},
         )
         assert json.loads(cli_out.stdout)["data"][0] == mcp_data
         assert mcp_data["conflicts"] == [{"reason": "source_schedule_changed"}]
 
-    def test_reconcile(self, mocker: Any) -> None:
-        require_mcp()
-        from garmin_cli.mcp_server import create_mcp_server
-        from tests.test_mcp_tools.support import _call, _config
-
+    def test_reconcile(self, mocker: Any, mcp_call: Any) -> None:
         mocker.patch("garmin_cli.commands.plan.ensure_authenticated")
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
         mocker.patch("garmin_cli.services.plan_reconcile.today", return_value=date(2026, 7, 20))
@@ -513,9 +492,6 @@ class TestMcpParity:
         mocker.patch("garmin_cli.services.plan_reconcile.get_activity", return_value=activity)
         cli_out = _invoke(["--json", "plan", "reconcile", "--from", "2026-07-01", "--to", "2026-07-14"])
         cli_data = json.loads(cli_out.stdout)["data"][0]
-        mcp_data = _call(
-            create_mcp_server(_config()), "training_plan_reconcile",
-            {"start_date": "2026-07-01", "end_date": "2026-07-14"},
-        )
+        mcp_data = mcp_call("training_plan_reconcile", {"start_date": "2026-07-01", "end_date": "2026-07-14"})
         assert cli_data == mcp_data
         assert cli_data["entries"][0]["state"] == "completed_exact"

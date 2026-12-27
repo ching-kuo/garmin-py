@@ -90,7 +90,7 @@ def sanitize(payload: Any) -> Any:
     return payload
 
 
-def _short_hash(value: Any, length: int = 10) -> str:
+def _short_hash(value: Any, length: int) -> str:
     encoded = json.dumps(value, sort_keys=True, default=str, separators=(",", ":"))
     return hashlib.sha256(encoded.encode()).hexdigest()[:length]
 

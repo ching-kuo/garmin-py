@@ -330,9 +330,7 @@ def test_apply_landed_final_source_delete_is_success(mocker: Any) -> None:
 def test_apply_landed_final_delete_after_an_early_vacate_is_success(mocker: Any) -> None:
     # Tue -> Thu vacates Thu's occupant early (it moves on to Sat), so the last
     # pending removal is Tue's source even though Thu's sorts after it.
-    fake = _FakeCalendar([("2026-07-07", 10, 1), ("2026-07-09", 20, 2)])
-    fake.unschedule_effects = ["ok", "fail_landed"]
-    fake.install(mocker)
+    fake = _swap_fake(mocker, unschedule=["ok", "fail_landed"])
     plan = _plan()
     plan["entries"] = [
         {"entry_id": "tue-thu", "date": "2026-07-09", "workout_id": 10, "move_from_schedule_id": 1, "expected_source_date": "2026-07-07"},

@@ -17,30 +17,23 @@ from tests.helpers import require_mcp
 _VALID_TOKEN = "t" * MIN_BEARER_TOKEN_LENGTH
 
 
-def _patch_mcp_module(
-    mocker: Any,
-    server: Any,
-    *,
-    captured: dict[str, Any] | None = None,
-) -> None:
+def _patch_mcp_module(mocker: Any, server: Any) -> dict[str, Any]:
+    captured: dict[str, Any] = {}
     fake_module = types.ModuleType("garmin_cli.mcp_server")
 
     def create_mcp_server(config: Any, **kwargs: Any) -> Any:
-        if captured is not None:
-            captured["config"] = config
-            captured["kwargs"] = kwargs
+        captured.update(config=config, kwargs=kwargs)
         return server
 
     fake_module.create_mcp_server = create_mcp_server
     mocker.patch.dict(sys.modules, {"garmin_cli.mcp_server": fake_module})
+    return captured
 
 
 def _install_fake_mcp_module(mocker: Any) -> tuple[MagicMock, dict[str, Any]]:
     """Patch in a fake mcp_server module so CLI tests stay transport-focused."""
     fake_server = MagicMock()
-    captured: dict[str, Any] = {}
-    _patch_mcp_module(mocker, fake_server, captured=captured)
-    return fake_server, captured
+    return fake_server, _patch_mcp_module(mocker, fake_server)
 
 
 def _combined_output(result: Any) -> str:
@@ -311,7 +304,7 @@ class TestMcpServerLoopbackDefault:
         self, mocker: Any, host: str, monkeypatch: Any
     ) -> None:
         monkeypatch.delenv(BEARER_ENV, raising=False)
-        fake_server, captured = _install_fake_mcp_module(mocker)
+        _, captured = _install_fake_mcp_module(mocker)
         runner = CliRunner(mix_stderr=False)
 
         result = runner.invoke(
@@ -328,7 +321,7 @@ class TestMcpServerLoopbackDefault:
         self, mocker: Any, monkeypatch: Any
     ) -> None:
         monkeypatch.setenv(BEARER_ENV, "ignored-on-stdio")
-        fake_server, captured = _install_fake_mcp_module(mocker)
+        _, captured = _install_fake_mcp_module(mocker)
         runner = CliRunner(mix_stderr=False)
 
         result = runner.invoke(
@@ -467,7 +460,7 @@ class TestMcpServerNonLoopbackAuth:
         from garmin_cli.mcp_auth import StaticBearerTokenVerifier
 
         monkeypatch.setenv(BEARER_ENV, _VALID_TOKEN)
-        fake_server, captured = _install_fake_mcp_module(mocker)
+        _, captured = _install_fake_mcp_module(mocker)
         runner = CliRunner(mix_stderr=False)
 
         result = runner.invoke(
@@ -506,13 +499,11 @@ class TestMcpServerNonLoopbackAuth:
         assert str(auth_settings.resource_server_url).rstrip("/") == "http://0.0.0.0:9443"
 
 
-def test_bearer_token_not_logged(
-    mocker: Any, monkeypatch: Any, capsys: Any
-) -> None:
+def test_bearer_token_not_logged(mocker: Any, monkeypatch: Any) -> None:
     require_mcp()  # the real auth path is what could log the token
     canary = "secret-canary-abc123-do-not-log-0123456789"
     monkeypatch.setenv(BEARER_ENV, canary)
-    fake_server, _ = _install_fake_mcp_module(mocker)
+    _install_fake_mcp_module(mocker)
     runner = CliRunner(mix_stderr=False)
 
     result = runner.invoke(
@@ -522,8 +513,7 @@ def test_bearer_token_not_logged(
     )
 
     assert result.exit_code == 0
-    combined = result.output + (result.stderr or "")
-    assert canary not in combined
+    assert canary not in _combined_output(result)
 
 
 @pytest.mark.parametrize("transport", ["stdio", "sse", "streamable-http"])

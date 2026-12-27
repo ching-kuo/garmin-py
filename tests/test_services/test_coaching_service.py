@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
+from typing import Any
 
 import pytest
 
@@ -16,6 +17,24 @@ from garmin_cli.services.coaching_snapshot import validate_snapshot_inputs
 
 def _daily_rows(field: str, as_of: date, values: list[int]) -> list[dict[str, object]]:
     return [{"date": (as_of - timedelta(days=index)).isoformat(), field: value} for index, value in enumerate(values, start=1)]
+
+
+def _snapshot(
+    as_of: date, sections: dict[str, Any], *, baseline_days: int = 7, daily_baseline_days: int = 7, requests: int = 26
+) -> dict[str, Any]:
+    return build_coach_snapshot(
+        as_of=as_of,
+        baseline_days=baseline_days,
+        daily_baseline_days=daily_baseline_days,
+        sections=sections,
+        unavailable=[],
+        errors=[],
+        complete=True,
+        aborted=False,
+        estimated_requests=requests,
+        completed_requests=requests,
+        sports=None,
+    )
 
 
 class TestCoachSnapshotRequestBudget:
@@ -71,19 +90,7 @@ class TestCoachSnapshotAggregation:
             "calendar": [{"date": "2026-07-15", "workout_id": 7, "is_race": False}],
         }
 
-        result = build_coach_snapshot(
-            as_of=as_of,
-            baseline_days=7,
-            daily_baseline_days=7,
-            sections=sections,
-            unavailable=[],
-            errors=[],
-            complete=True,
-            aborted=False,
-            estimated_requests=26,
-            completed_requests=26,
-            sports=None,
-        )
+        result = _snapshot(as_of, sections)
 
         hrv = next(signal for signal in result["recovery"]["signals"] if signal["signal"] == "hrv")
         assert hrv["baseline_median"] == 46
@@ -96,20 +103,7 @@ class TestCoachSnapshotAggregation:
         assert result["plan"]["today"] == [{"date": "2026-07-15", "workout_id": 7, "is_race": False}]
 
     def test_daily_signals_report_their_shorter_window(self) -> None:
-        as_of = date(2026, 7, 15)
-        result = build_coach_snapshot(
-            as_of=as_of,
-            baseline_days=28,
-            daily_baseline_days=9,
-            sections={},
-            unavailable=[],
-            errors=[],
-            complete=True,
-            aborted=False,
-            estimated_requests=30,
-            completed_requests=30,
-            sports=None,
-        )
+        result = _snapshot(date(2026, 7, 15), {}, baseline_days=28, daily_baseline_days=9, requests=30)
         by_name = {signal["signal"]: signal for signal in result["recovery"]["signals"]}
         assert by_name["hrv"]["baseline_from"] == "2026-06-17"
         assert by_name["resting_heart_rate"]["baseline_from"] == "2026-07-06"
@@ -118,40 +112,16 @@ class TestCoachSnapshotAggregation:
 
     def test_insufficient_samples_stays_explicit(self) -> None:
         as_of = date(2026, 7, 15)
-        result = build_coach_snapshot(
-            as_of=as_of,
-            baseline_days=7,
-            daily_baseline_days=7,
-            sections={
-                "hrv": _daily_rows("last_night", as_of, [40, 41]),
-                "current_hrv": [{"date": as_of.isoformat(), "last_night": 50}],
-            },
-            unavailable=[],
-            errors=[],
-            complete=True,
-            aborted=False,
-            estimated_requests=1,
-            completed_requests=1,
-            sports=None,
-        )
+        result = _snapshot(as_of, {
+            "hrv": _daily_rows("last_night", as_of, [40, 41]),
+            "current_hrv": [{"date": as_of.isoformat(), "last_night": 50}],
+        }, requests=1)
         hrv = next(signal for signal in result["recovery"]["signals"] if signal["signal"] == "hrv")
         assert hrv["state"] == "insufficient_samples"
 
     def test_prior_value_is_marked_stale_instead_of_current(self) -> None:
         as_of = date(2026, 7, 15)
-        result = build_coach_snapshot(
-            as_of=as_of,
-            baseline_days=7,
-            daily_baseline_days=7,
-            sections={"hrv": _daily_rows("last_night", as_of, [40] * 7)},
-            unavailable=[],
-            errors=[],
-            complete=True,
-            aborted=False,
-            estimated_requests=1,
-            completed_requests=1,
-            sports=None,
-        )
+        result = _snapshot(as_of, {"hrv": _daily_rows("last_night", as_of, [40] * 7)}, requests=1)
         hrv = next(signal for signal in result["recovery"]["signals"] if signal["signal"] == "hrv")
         assert hrv["state"] == "stale_current"
         assert hrv["current_value_date"] == "2026-07-14"
@@ -159,21 +129,9 @@ class TestCoachSnapshotAggregation:
 
     def test_activity_cap_is_declared_as_truncated(self) -> None:
         as_of = date(2026, 7, 15)
-        result = build_coach_snapshot(
-            as_of=as_of,
-            baseline_days=7,
-            daily_baseline_days=7,
-            sections={
-                "activities": [{"id": activity_id, "date": as_of.isoformat(), "type": "running"} for activity_id in range(100)]
-            },
-            unavailable=[],
-            errors=[],
-            complete=True,
-            aborted=False,
-            estimated_requests=26,
-            completed_requests=26,
-            sports=None,
-        )
+        result = _snapshot(as_of, {
+            "activities": [{"id": activity_id, "date": as_of.isoformat(), "type": "running"} for activity_id in range(100)]
+        })
         assert result["provenance"]["truncated"] is True
 
 

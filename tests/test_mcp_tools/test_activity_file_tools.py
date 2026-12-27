@@ -1,11 +1,10 @@
 """MCP activity file tool tests: download and upload, confined to GARMIN_MCP_FILE_ROOT."""
 from __future__ import annotations
 
-import importlib
 import os
 import stat
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
@@ -15,8 +14,10 @@ require_mcp()
 
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
+from garmin_cli.endpoints.activities import _DOWNLOAD_FORMAT_MAP  # noqa: E402
 from garmin_cli.exceptions import GarminCliError  # noqa: E402
 from garmin_cli.mcp_server import create_mcp_server  # noqa: E402
+from garmin_cli.mcp_tools import activities_write  # noqa: E402
 from tests.test_mcp_tools.support import _call, _config, _tool_annotations  # noqa: E402
 
 _MODULE = "garmin_cli.mcp_tools.activities_write"
@@ -50,9 +51,9 @@ def _file_root(monkeypatch: Any, tmp_path: Path) -> None:
 
 class TestMcpActivityDownload:
 
-    def _download(self, mocker: Any, args: dict[str, Any]) -> tuple[dict[str, Any], Any]:
+    def _download(self, mocker: Any, args: dict[str, Any], side_effect: Any = None) -> tuple[dict[str, Any], Any]:
         mocker.patch(f"{_MODULE}.ensure_authenticated")
-        download = mocker.patch(f"{_MODULE}.download_activity", return_value=b"new")
+        download = mocker.patch(f"{_MODULE}.download_activity", return_value=b"new", side_effect=side_effect)
         mocker.patch(f"{_MODULE}._emit_write_log")
         server = create_mcp_server(_config())
         result = _call(server, "activity_download", {"activity_id": 1, "fmt": "gpx", **args})
@@ -135,19 +136,12 @@ class TestMcpActivityDownload:
         assert event.outcome == "failed-validation"
 
     def test_overwrite_true_replaces(self, mocker: Any, tmp_path: Path) -> None:
-        mocker.patch(f"{_MODULE}.ensure_authenticated")
-        mocker.patch(f"{_MODULE}.download_activity", return_value=b"new")
-        mocker.patch(f"{_MODULE}._emit_write_log")
         existing = tmp_path / "ride.gpx"
         existing.write_bytes(b"old")
-        server = create_mcp_server(_config())
 
-        result = _call(
-            server,
-            "activity_download",
-            {"activity_id": 1, "fmt": "gpx", "output_path": str(existing), "overwrite": True},
-        )
-        assert result["rows"][0]["ok"] is True
+        row, _ = self._download(mocker, {"output_path": str(existing), "overwrite": True})
+
+        assert row["ok"] is True
         assert existing.read_bytes() == b"new"
         assert sorted(p.name for p in tmp_path.iterdir()) == ["ride.gpx"]
 
@@ -224,7 +218,7 @@ class TestMcpActivityDownload:
 
         assert row["ok"] is False
         assert any("not a writable directory" in e for e in row["errors"])
-        importlib.import_module(_MODULE).ensure_authenticated.assert_not_called()
+        activities_write.ensure_authenticated.assert_not_called()
         download.assert_not_called()
 
     @_needs_unprivileged_posix
@@ -291,7 +285,7 @@ class TestMcpActivityDownload:
         assert row["ok"] is False
         assert row["error_code"] == "INVALID_INPUT"
         download.assert_not_called()
-        log = importlib.import_module(_MODULE)._emit_write_log
+        log = activities_write._emit_write_log
         assert log.call_args.args[0].outcome == "failed-validation"
 
     def test_relative_root_must_be_absolute(self, mocker: Any, monkeypatch: Any) -> None:
@@ -310,14 +304,14 @@ class TestMcpActivityDownload:
         with pytest.raises(ToolError, match=r"fmt(.|\n)*Input should be 'original'"):
             self._download(mocker, {"fmt": "pdf"})
 
-        importlib.import_module(_MODULE).download_activity.assert_not_called()
+        activities_write.download_activity.assert_not_called()
         assert not root.exists()
 
     def test_unknown_format_is_rejected_by_the_input_schema(self, mocker: Any, tmp_path: Path) -> None:
         with pytest.raises(ToolError, match="fmt"):
             self._download(mocker, {"fmt": "pdf", "output_path": str(tmp_path / "x.pdf")})
 
-        importlib.import_module(_MODULE).download_activity.assert_not_called()
+        activities_write.download_activity.assert_not_called()
 
     def test_failed_exclusive_write_leaves_no_partial_file(
         self, mocker: Any, tmp_path: Path
@@ -347,14 +341,8 @@ class TestMcpActivityDownload:
             target.write_bytes(b"planted")
             return b"new"
 
-        mocker.patch(f"{_MODULE}.ensure_authenticated")
-        mocker.patch(f"{_MODULE}.download_activity", side_effect=plant)
-        mocker.patch(f"{_MODULE}._emit_write_log")
-        server = create_mcp_server(_config())
-
         with pytest.raises(ToolError, match="Failed to write output file"):
-            _call(server, "activity_download", {"activity_id": 1, "fmt": "gpx",
-                                                "output_path": "ride.gpx"})
+            self._download(mocker, {"output_path": "ride.gpx"}, side_effect=plant)
         assert target.read_bytes() == b"planted"
 
     def test_symlink_planted_during_download_is_refused_on_overwrite(
@@ -370,14 +358,8 @@ class TestMcpActivityDownload:
             (root / "ride.gpx").symlink_to(victim)
             return b"new"
 
-        mocker.patch(f"{_MODULE}.ensure_authenticated")
-        mocker.patch(f"{_MODULE}.download_activity", side_effect=plant)
-        mocker.patch(f"{_MODULE}._emit_write_log")
-        server = create_mcp_server(_config())
-
         with pytest.raises(ToolError, match="symlink"):
-            _call(server, "activity_download", {"activity_id": 1, "fmt": "gpx",
-                                                "output_path": "ride.gpx", "overwrite": True})
+            self._download(mocker, {"output_path": "ride.gpx", "overwrite": True}, side_effect=plant)
         assert victim.read_bytes() == b"keep"
         assert (root / "ride.gpx").is_symlink()
 
@@ -399,25 +381,11 @@ class TestMcpActivityDownload:
             assert stat.S_IMODE(target.stat().st_mode) == 0o600
 
     def test_download_formats_match_the_endpoint_table(self) -> None:
-        from typing import get_args
-
-        from garmin_cli.endpoints.activities import _DOWNLOAD_FORMAT_MAP
-        from garmin_cli.mcp_tools.activities_write import DownloadFormat
-
-        assert set(get_args(DownloadFormat)) == set(_DOWNLOAD_FORMAT_MAP)
+        assert set(get_args(activities_write.DownloadFormat)) == set(_DOWNLOAD_FORMAT_MAP)
 
     def test_missing_output_dir_returns_validation_envelope(self, mocker: Any, tmp_path: Path) -> None:
-        mocker.patch(f"{_MODULE}.ensure_authenticated")
-        download = mocker.patch(f"{_MODULE}.download_activity")
-        mocker.patch(f"{_MODULE}._emit_write_log")
-        server = create_mcp_server(_config())
+        row, download = self._download(mocker, {"output_path": str(tmp_path / "nope" / "x.gpx")})
 
-        result = _call(
-            server,
-            "activity_download",
-            {"activity_id": 1, "fmt": "gpx", "output_path": str(tmp_path / "nope" / "x.gpx")},
-        )
-        row = result["rows"][0]
         assert row["ok"] is False
         assert any("directory does not exist" in e for e in row["errors"])
         download.assert_not_called()
@@ -489,7 +457,7 @@ class TestMcpActivityUpload:
         assert row["error_code"] == "INVALID_INPUT"
         assert row["errors"] == [_GENERIC_UPLOAD_ERROR]
         upload.assert_not_called()
-        log = importlib.import_module(_MODULE)._emit_write_log
+        log = activities_write._emit_write_log
         assert log.call_args.args[0].outcome == "failed-validation"
 
     def test_unavailable_paths_share_one_generic_error(
@@ -510,7 +478,7 @@ class TestMcpActivityUpload:
             assert row["error_code"] == "INVALID_INPUT", path
             assert row["errors"] == [_GENERIC_UPLOAD_ERROR], path
             upload.assert_not_called()
-            log = importlib.import_module(_MODULE)._emit_write_log
+            log = activities_write._emit_write_log
             assert log.call_args.args[0].outcome == "failed-validation", path
 
     @_needs_unprivileged_posix

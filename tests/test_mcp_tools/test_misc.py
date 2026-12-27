@@ -367,27 +367,30 @@ class TestSubmitMfaCode:
             _call(server, "submit_mfa_code", {"mfa_code": mfa_code})
 
 
-class TestReportSnapshot:
+def _empty_morning(mocker: Any) -> Any:
+    """Stub every morning section; they fetch concurrently, so all run even when one fails."""
+    mocker.patch("garmin_cli.mcp_tools.misc.get_sleep", return_value=[])
+    mocker.patch("garmin_cli.mcp_tools.misc.get_hrv", return_value={"hrvSummaries": []})
+    mocker.patch("garmin_cli.mcp_tools.misc.get_training_readiness_range", return_value=[])
+    mocker.patch("garmin_cli.mcp_tools.misc.get_body_battery_range", return_value=[])
+    return mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", return_value=[])
 
-    def _server(self) -> Any:
-        return create_mcp_server(_config())
+
+class TestReportSnapshot:
 
     def test_invalid_kind_raises(self) -> None:
         with pytest.raises(ToolError, match="Input should be 'morning', 'evening' or 'weekly'"):
-            _call(self._server(), "report_snapshot", {"kind": "yearly"})
+            _call(create_mcp_server(_config()), "report_snapshot", {"kind": "yearly"})
 
     def test_morning_sections_and_single_day_range(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
+        cal = _empty_morning(mocker)
         mocker.patch(
             "garmin_cli.mcp_tools.misc.get_sleep",
             return_value=[{"dailySleepDTO": {"calendarDate": "2026-06-12", "sleepTimeSeconds": 28800}}],
         )
-        mocker.patch("garmin_cli.mcp_tools.misc.get_hrv", return_value={"hrvSummaries": []})
-        mocker.patch("garmin_cli.mcp_tools.misc.get_training_readiness_range", return_value=[])
-        mocker.patch("garmin_cli.mcp_tools.misc.get_body_battery_range", return_value=[])
-        cal = mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", return_value=[])
 
-        result = _call(self._server(), "report_snapshot", {"kind": "morning", "date": "2026-06-12"})
+        result = _call(create_mcp_server(_config()), "report_snapshot", {"kind": "morning", "date": "2026-06-12"})
 
         assert result["kind"] == "morning"
         assert result["date_range"] == {"from": "2026-06-12", "to": "2026-06-12"}
@@ -403,7 +406,7 @@ class TestReportSnapshot:
         mocker.patch("garmin_cli.mcp_tools.misc.list_activities", return_value=[])
         cal = mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", return_value=[])
 
-        result = _call(self._server(), "report_snapshot", {"kind": "evening", "date": "2026-06-12"})
+        result = _call(create_mcp_server(_config()), "report_snapshot", {"kind": "evening", "date": "2026-06-12"})
 
         assert result["kind"] == "evening"
         assert set(result["sections"]) == {
@@ -421,7 +424,7 @@ class TestReportSnapshot:
         mocker.patch("garmin_cli.mcp_tools.misc.list_activities", return_value=[])
         mocker.patch("garmin_cli.mcp_tools.misc.get_race_predictions", return_value=[])
 
-        result = _call(self._server(), "report_snapshot", {"kind": "weekly", "date": "2026-06-12"})
+        result = _call(create_mcp_server(_config()), "report_snapshot", {"kind": "weekly", "date": "2026-06-12"})
 
         assert result["kind"] == "weekly"
         assert result["date_range"] == {"from": "2026-06-06", "to": "2026-06-12"}
@@ -430,6 +433,7 @@ class TestReportSnapshot:
 
     def test_not_found_section_degrades_gracefully(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
+        _empty_morning(mocker)
         mocker.patch(
             "garmin_cli.mcp_tools.misc.get_sleep",
             side_effect=GarminCliError(error="no sleep", error_code="NOT_FOUND"),
@@ -438,11 +442,8 @@ class TestReportSnapshot:
             "garmin_cli.mcp_tools.misc.get_hrv",
             return_value={"hrvSummaries": [{"calendarDate": "2026-06-12", "lastNightAvg": 42}]},
         )
-        mocker.patch("garmin_cli.mcp_tools.misc.get_training_readiness_range", return_value=[])
-        mocker.patch("garmin_cli.mcp_tools.misc.get_body_battery_range", return_value=[])
-        mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", return_value=[])
 
-        result = _call(self._server(), "report_snapshot", {"kind": "morning", "date": "2026-06-12"})
+        result = _call(create_mcp_server(_config()), "report_snapshot", {"kind": "morning", "date": "2026-06-12"})
 
         assert result["sections"]["sleep"] == []
         assert {"section": "sleep", "reason": "not_found"} in result["unavailable"]
@@ -462,19 +463,13 @@ class TestReportSnapshot:
         """A non-recoverable error must fail the snapshot even when it comes
         from the last section and every earlier section succeeded."""
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
-        # Sections fetch concurrently, so the other sections run even though
-        # the first one fails — they must be patched to keep the test offline.
-        mocker.patch("garmin_cli.mcp_tools.misc.get_sleep", return_value=[])
-        mocker.patch("garmin_cli.mcp_tools.misc.get_hrv", return_value={"hrvSummaries": []})
-        mocker.patch("garmin_cli.mcp_tools.misc.get_training_readiness_range", return_value=[])
-        mocker.patch("garmin_cli.mcp_tools.misc.get_body_battery_range", return_value=[])
-        mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", return_value=[])
+        _empty_morning(mocker)
         mocker.patch(
             f"garmin_cli.{failing}",
             side_effect=GarminCliError(error=error, error_code=error_code),
         )
         with pytest.raises(ToolError, match=error):
-            _call(self._server(), "report_snapshot", {"kind": "morning", "date": "2026-06-12"})
+            _call(create_mcp_server(_config()), "report_snapshot", {"kind": "morning", "date": "2026-06-12"})
 
     def test_sections_keep_spec_order_despite_completion_order(
         self, mocker: Any, monkeypatch: pytest.MonkeyPatch
@@ -493,13 +488,11 @@ class TestReportSnapshot:
             return []
 
         mocker.patch("garmin_cli.mcp_tools._shared.ensure_authenticated")
+        _empty_morning(mocker)
         mocker.patch("garmin_cli.mcp_tools.misc.get_sleep", side_effect=slow_sleep)
-        mocker.patch("garmin_cli.mcp_tools.misc.get_hrv", return_value={"hrvSummaries": []})
-        mocker.patch("garmin_cli.mcp_tools.misc.get_training_readiness_range", return_value=[])
         mocker.patch("garmin_cli.mcp_tools.misc.get_body_battery_range", side_effect=gate_opener)
-        mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", return_value=[])
 
-        result = _call(self._server(), "report_snapshot", {"kind": "morning", "date": "2026-06-12"})
+        result = _call(create_mcp_server(_config()), "report_snapshot", {"kind": "morning", "date": "2026-06-12"})
 
         assert list(result["sections"]) == [
             "sleep", "hrv", "readiness", "body_battery", "planned_today",
@@ -512,7 +505,7 @@ class TestReportSnapshot:
             side_effect=GarminCliError(error="not logged in", error_code="AUTH_MISSING"),
         )
         with pytest.raises(ToolError, match="garmin-cli login"):
-            _call(self._server(), "report_snapshot", {"kind": "morning", "date": "2026-06-12"})
+            _call(create_mcp_server(_config()), "report_snapshot", {"kind": "morning", "date": "2026-06-12"})
 
     def test_defaults_to_today_when_date_omitted(self, mocker: Any) -> None:
         order: list[str] = []
@@ -525,12 +518,8 @@ class TestReportSnapshot:
             "garmin_cli.mcp_tools.misc.today",
             side_effect=lambda: order.append("today") or date(2026, 6, 12),
         )
-        mocker.patch("garmin_cli.mcp_tools.misc.get_sleep", return_value=[])
-        mocker.patch("garmin_cli.mcp_tools.misc.get_hrv", return_value={"hrvSummaries": []})
-        mocker.patch("garmin_cli.mcp_tools.misc.get_training_readiness_range", return_value=[])
-        mocker.patch("garmin_cli.mcp_tools.misc.get_body_battery_range", return_value=[])
-        mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", return_value=[])
+        _empty_morning(mocker)
 
-        result = _call(self._server(), "report_snapshot", {"kind": "morning"})
+        result = _call(create_mcp_server(_config()), "report_snapshot", {"kind": "morning"})
         assert result["date_range"] == {"from": "2026-06-12", "to": "2026-06-12"}
         assert order == ["auth", "today"]

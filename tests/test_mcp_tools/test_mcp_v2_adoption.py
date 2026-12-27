@@ -17,27 +17,20 @@ from garmin_cli.mcp_server import (  # noqa: E402
     SERVER_INSTRUCTIONS,
     create_mcp_server,
 )
-from tests.test_mcp_tools.support import _config  # noqa: E402
-
-
-def _tool(server: Any, name: str) -> Any:
-    for tool in asyncio.run(server.list_tools()):
-        if tool.name == name:
-            return tool
-    raise AssertionError(f"tool {name!r} not registered")
+from tests.test_mcp_tools.support import _config, _tools  # noqa: E402
 
 
 def test_locally_owned_result_schemas_are_precise() -> None:
-    server = create_mcp_server(_config())
-    assert set(_tool(server, "login_status").output_schema["required"]) == {
+    tools = _tools(create_mcp_server(_config()))
+    assert set(tools["login_status"].output_schema["required"]) == {
         "authenticated",
         "garmin_home",
     }
-    assert set(_tool(server, "submit_mfa_code").output_schema["required"]) == {
+    assert set(tools["submit_mfa_code"].output_schema["required"]) == {
         "authenticated",
         "garmin_home",
     }
-    assert set(_tool(server, "activity_detail_metrics").output_schema["required"]) == {
+    assert set(tools["activity_detail_metrics"].output_schema["required"]) == {
         "count",
         "rows",
         "samples_total",

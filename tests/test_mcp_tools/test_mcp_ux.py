@@ -27,29 +27,12 @@ from garmin_cli.workout_schema import (  # noqa: E402
     TARGET_TYPES,
     WORKOUT_FIELDS,
 )
-from tests.test_mcp_tools.support import _call, _config  # noqa: E402
+from tests.test_mcp_tools.support import _BASELINE_TOOLS, _call, _config, _tools  # noqa: E402
 
-# tools/list JSON size of these tools at 0cef65c, before the Envelope output
+# tools/list JSON size of _BASELINE_TOOLS at 0cef65c, before the Envelope output
 # schema was dropped; the typed plan/workout inputs are paid for out of it.
 # Tools added later are outside this budget; a rename fails the set check.
 _TOOLS_LIST_CHARS_BEFORE = 66_094
-_BASELINE_TOOLS = frozenset({
-    "health_sleep", "health_hrv", "health_weight", "health_daily_summary", "health_steps",
-    "health_intensity_minutes", "health_body_battery", "health_stress", "health_spo2",
-    "health_resting_hr", "health_readiness", "health_training_status",
-    "activity_list", "activity_get", "activity_weather", "activity_laps", "activity_hr_zones",
-    "activity_metrics_describe", "activity_detail_metrics", "activity_download", "activity_upload",
-    "activity_delete", "activity_rename", "activity_set_type",
-    "workout_list", "workout_get", "workout_calendar", "workout_create", "workout_schedule",
-    "workout_update", "workout_delete", "workout_unschedule",
-    "coach_snapshot", "training_plan_reconcile", "training_plan_preview", "training_plan_apply",
-    "training_plan_reschedule",
-    "performance_race_predictions", "performance_personal_records", "performance_endurance_score",
-    "performance_hill_score", "performance_thresholds", "performance_vo2max", "performance_zones",
-    "performance_ftp_history", "performance_acclimation", "performance_cycling_ability",
-    "performance_power_curve", "performance_fastest_splits",
-    "device_list", "login_status", "server_doctor", "submit_mfa_code", "report_snapshot",
-})
 
 _WORKOUT = {
     "name": "Intervals",
@@ -67,10 +50,6 @@ _WORKOUT = {
         },
     ],
 }
-
-
-def _tools(server: Any) -> dict[str, Any]:
-    return {tool.name: tool for tool in asyncio.run(server.list_tools())}
 
 
 def test_tools_list_shrinks_by_at_least_twenty_five_percent() -> None:

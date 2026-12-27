@@ -20,24 +20,21 @@ _DETAILS = {
 }
 
 
+def _stub_details_and_auth(mocker: Any) -> Any:
+    mocker.patch("garmin_cli.commands.activities.get_activity_details", return_value=_DETAILS)
+    return mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
+
+
 class TestActivityDetailMetricsCommand:
 
     def test_detail_metrics_calls_auth(self, mocker: Any) -> None:
-        mock_auth = mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.activities.get_activity_details",
-            return_value=_DETAILS,
-        )
+        mock_auth = _stub_details_and_auth(mocker)
         runner = CliRunner(mix_stderr=False)
         runner.invoke(cli, ["activity", "detail-metrics", "12345678"])
         mock_auth.assert_called_once()
 
     def test_detail_metrics_json_rows(self, mocker: Any) -> None:
-        mock_auth = mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.activities.get_activity_details",
-            return_value=_DETAILS,
-        )
+        mock_auth = _stub_details_and_auth(mocker)
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["--json", "activity", "detail-metrics", "12345678"])
         assert result.exit_code == 0
@@ -48,11 +45,7 @@ class TestActivityDetailMetricsCommand:
         mock_auth.assert_called_once()
 
     def test_detail_metrics_metric_filter(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.activities.get_activity_details",
-            return_value=_DETAILS,
-        )
+        _stub_details_and_auth(mocker)
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(
             cli,
@@ -62,11 +55,7 @@ class TestActivityDetailMetricsCommand:
         assert parsed["data"] == [{"directHeartRate": 120}, {"directHeartRate": 130}]
 
     def test_detail_metrics_unknown_metric_error_envelope(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.activities.get_activity_details",
-            return_value=_DETAILS,
-        )
+        _stub_details_and_auth(mocker)
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(
             cli,

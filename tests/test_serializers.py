@@ -5,27 +5,33 @@ from typing import Any
 
 import pytest
 
+from garmin_cli.exceptions import GarminCliError
 from garmin_cli.serializers import (
+    COLUMNS_ACTIVITY_DETAIL,
+    COLUMNS_ACTIVITY_HR_ZONES,
     COLUMNS_ACTIVITY_SUMMARY,
     COLUMNS_BODY_BATTERY,
-    COLUMNS_CALENDAR_WORKOUT,
-    COLUMNS_HRV,
-    COLUMNS_MULTISPORT_CHILDREN,
     COLUMNS_PERSONAL_RECORDS,
     COLUMNS_READINESS,
     COLUMNS_RESTING_HR,
-    COLUMNS_SLEEP,
     COLUMNS_SPO2,
     COLUMNS_STATUS,
     COLUMNS_STRESS,
-    COLUMNS_THRESHOLDS,
     COLUMNS_VO2MAX,
-    COLUMNS_WEIGHT,
     COLUMNS_ZONES,
+    MANIFEST_REASON_ABSENT,
+    MANIFEST_REASON_NOT_APPLICABLE,
+    manifest_summary_counts,
+    serialize_activity_detail,
+    serialize_activity_hr_zones,
+    serialize_activity_laps,
     serialize_activity_summary,
     serialize_body_battery,
     serialize_calendar_workout,
+    serialize_capability_manifest,
+    serialize_detail_metrics,
     serialize_hrv,
+    serialize_metrics_descriptors,
     serialize_multisport_children,
     serialize_personal_records,
     serialize_resting_hr,
@@ -42,6 +48,7 @@ from garmin_cli.serializers import (
     select_latest_dated_rows,
     serialize_zones,
 )
+from garmin_cli.units import format_pace_seconds, pace_from_speed, parse_flat_lactate
 
 
 class TestSelectLatestDatedRows:
@@ -932,8 +939,6 @@ class TestPerformanceSerializers:
         self,
         sample_lactate_threshold_live_raw: Any,
     ) -> None:
-        from garmin_cli.units import parse_flat_lactate
-
         # 3.75 m/s is 266.67 s/km, which rounds to 4:27.
         assert parse_flat_lactate(sample_lactate_threshold_live_raw)["running"] == {
             "lactateThresholdHeartRate": 177,
@@ -1167,7 +1172,6 @@ class TestSerializeActivityDetail:
         # The single-activity detail payload stores the aerobic value under
         # summaryDTO.trainingEffect (not aerobicTrainingEffect) and the workout
         # link under metadataDTO.associatedWorkoutId (verified live 2026-07-07).
-        from garmin_cli.serializers import serialize_activity_detail
         raw = {
             "activityId": 23507942205,
             "activityType": {"typeKey": "lap_swimming"},
@@ -1189,7 +1193,6 @@ class TestSerializeActivityDetail:
     def test_training_response_from_search_list_shape(self) -> None:
         # Search-list items spell the aerobic value aerobicTrainingEffect at
         # top level and carry no metadataDTO.
-        from garmin_cli.serializers import serialize_activity_detail
         raw = {
             "activityId": 23496797066,
             "activityType": {"typeKey": "virtual_ride"},
@@ -1204,7 +1207,6 @@ class TestSerializeActivityDetail:
         assert row["workout_id"] is None
 
     def test_cycling_all_power_cadence_elevation(self) -> None:
-        from garmin_cli.serializers import serialize_activity_detail
         raw = {
             "activityId": 1,
             "startTimeLocal": "2026-04-01T08:00:00",
@@ -1250,7 +1252,6 @@ class TestSerializeActivityDetail:
         assert row["intensity_factor"] == pytest.approx(0.92, rel=0.01)
 
     def test_running_cadence_spm_no_power(self) -> None:
-        from garmin_cli.serializers import serialize_activity_detail
         raw = {
             "activityId": 2,
             "startTimeLocal": "2026-04-02T06:00:00",
@@ -1272,7 +1273,6 @@ class TestSerializeActivityDetail:
         assert row["norm_power_w"] is None
 
     def test_no_extended_fields_returns_nulls(self) -> None:
-        from garmin_cli.serializers import serialize_activity_detail
         raw = {
             "activityId": 3,
             "startTimeLocal": "2026-04-03T10:00:00",
@@ -1297,7 +1297,6 @@ class TestSerializeActivityDetail:
         assert row["intensity_factor"] is None
 
     def test_summary_dto_fallback_for_extended_fields(self) -> None:
-        from garmin_cli.serializers import serialize_activity_detail
         raw = {
             "activityId": 4,
             "activityName": "Ride",
@@ -1373,7 +1372,6 @@ class TestSerializeActivityDetail:
     def test_extended_fields_resolve_from_top_level_then_summary_dto(
         self, raw: dict[str, Any], calories: int, elevation_gain_m: float, avg_speed_ms: float
     ) -> None:
-        from garmin_cli.serializers import serialize_activity_detail
         result = serialize_activity_detail(raw)
         row = result[0]
         assert row["max_hr"] == 185
@@ -1392,7 +1390,6 @@ class TestSerializeActivityDetail:
     def test_zero_and_missing_speeds(
         self, activity_id: int, speeds: dict[str, float], expected: Any
     ) -> None:
-        from garmin_cli.serializers import serialize_activity_detail
         raw = {"activityId": activity_id,"activityType": {"typeKey": "running"}, **speeds}
         result = serialize_activity_detail(raw)
         for key in ("avg_speed_kmh", "max_speed_kmh"):
@@ -1404,7 +1401,6 @@ class TestSportAwareActivityDetail:
     """Detail rows must contain every UNION_COLUMNS key regardless of sport."""
 
     def test_cycling_row_has_union_keys_with_running_swim_as_none(self) -> None:
-        from garmin_cli.serializers import COLUMNS_ACTIVITY_DETAIL, serialize_activity_detail
         raw = {
             "activityId": 100,
             "activityType": {"typeKey": "cycling"},
@@ -1421,7 +1417,6 @@ class TestSportAwareActivityDetail:
             assert row[key] is None
 
     def test_running_projects_running_dynamics(self) -> None:
-        from garmin_cli.serializers import serialize_activity_detail
         raw = {
             "activityId": 200,
             "activityType": {"typeKey": "running"},
@@ -1446,7 +1441,6 @@ class TestSportAwareActivityDetail:
         assert row["tss"] is None
 
     def test_lap_swim_projects_swim_metrics(self) -> None:
-        from garmin_cli.serializers import serialize_activity_detail
         raw = {
             "activityId": 300,
             "activityType": {"typeKey": "lap_swimming"},
@@ -1464,7 +1458,6 @@ class TestSportAwareActivityDetail:
         assert row["avg_ground_contact_time"] is None
 
     def test_summary_dto_fallback_for_running_dynamics(self) -> None:
-        from garmin_cli.serializers import serialize_activity_detail
         raw = {
             "activityId": 201,
             "activityType": {"typeKey": "running"},
@@ -1491,7 +1484,6 @@ class TestSportAwareActivityDetail:
     def test_unknown_or_missing_sport_leaves_sport_metrics_null(
         self, raw: dict[str, Any], calories: int, max_hr: int | None
     ) -> None:
-        from garmin_cli.serializers import serialize_activity_detail
         row = serialize_activity_detail(raw)[0]
         assert row["calories"] == calories
         assert row["max_hr"] == max_hr
@@ -1512,7 +1504,6 @@ class TestColumnsForSportInSerializers:
 class TestSerializeActivityLaps:
 
     def test_cycling_laps_populate_power_columns(self) -> None:
-        from garmin_cli.serializers import serialize_activity_laps
         activity = {"activityType": {"typeKey": "cycling"}}
         splits = {
             "lapDTOs": [
@@ -1542,7 +1533,6 @@ class TestSerializeActivityLaps:
             assert rows[0][key] is None
 
     def test_running_laps_populate_dynamics_columns(self) -> None:
-        from garmin_cli.serializers import serialize_activity_laps
         activity = {"activityType": {"typeKey": "running"}}
         splits = {
             "lapDTOs": [
@@ -1565,7 +1555,6 @@ class TestSerializeActivityLaps:
         assert row["norm_power_w"] is None
 
     def test_lap_swimming_returns_per_pool_length_rows(self) -> None:
-        from garmin_cli.serializers import serialize_activity_laps
         activity = {"activityType": {"typeKey": "lap_swimming"}}
         typed_splits = {
             "lengthDTOs": [
@@ -1587,7 +1576,6 @@ class TestSerializeActivityLaps:
         assert rows[2]["stroke_type"] == "BACKSTROKE"
 
     def test_open_water_swim_uses_lap_dtos_not_length_dtos(self) -> None:
-        from garmin_cli.serializers import serialize_activity_laps
         activity = {"activityType": {"typeKey": "open_water_swimming"}}
         splits = {
             "lapDTOs": [
@@ -1602,13 +1590,11 @@ class TestSerializeActivityLaps:
         assert "swolf" not in rows[0]
 
     def test_empty_payload_returns_empty_list(self) -> None:
-        from garmin_cli.serializers import serialize_activity_laps
         assert serialize_activity_laps({"activityType": {"typeKey": "cycling"}}, {}) == []
         assert serialize_activity_laps({}, None) == []
         assert serialize_activity_laps({}, {"lapDTOs": []}) == []
 
     def test_missing_power_fields_are_null(self) -> None:
-        from garmin_cli.serializers import serialize_activity_laps
         activity = {"activityType": {"typeKey": "cycling"}}
         splits = {"lapDTOs": [{"duration": 600.0, "distance": 5000.0, "averageHR": 145}]}
         row = serialize_activity_laps(activity, splits)[0]
@@ -1618,7 +1604,6 @@ class TestSerializeActivityLaps:
         assert row["avg_hr"] == 145
 
     def test_unknown_sport_falls_through_to_lap_dtos(self) -> None:
-        from garmin_cli.serializers import serialize_activity_laps
         activity = {"activityType": {"typeKey": "weightlifting"}}
         splits = {"lapDTOs": [{"duration": 60.0, "distance": 0.0, "averageHR": 130}]}
         rows = serialize_activity_laps(activity, splits)
@@ -1629,7 +1614,6 @@ class TestSerializeActivityLaps:
 class TestSerializeActivityHrZones:
 
     def test_returns_one_row_per_zone(self) -> None:
-        from garmin_cli.serializers import serialize_activity_hr_zones
         zones = [
             {"zoneNumber": 1, "zoneLowBoundary": 90, "zoneHighBoundary": 109, "secsInZone": 600},
             {"zoneNumber": 2, "zoneLowBoundary": 110, "zoneHighBoundary": 129, "secsInZone": 1200},
@@ -1646,7 +1630,6 @@ class TestSerializeActivityHrZones:
         assert rows[0]["seconds_in_zone"] == 600
 
     def test_sorts_by_zone_number(self) -> None:
-        from garmin_cli.serializers import serialize_activity_hr_zones
         zones = [
             {"zoneNumber": 3, "secsInZone": 900},
             {"zoneNumber": 1, "secsInZone": 300},
@@ -1656,18 +1639,15 @@ class TestSerializeActivityHrZones:
         assert [r["zone"] for r in rows] == [1, 2, 3]
 
     def test_empty_returns_empty(self) -> None:
-        from garmin_cli.serializers import serialize_activity_hr_zones
         assert serialize_activity_hr_zones([]) == []
         assert serialize_activity_hr_zones(None) == []
 
     def test_zero_seconds_emits_row_with_zero_minutes(self) -> None:
-        from garmin_cli.serializers import serialize_activity_hr_zones
         rows = serialize_activity_hr_zones([{"zoneNumber": 5, "secsInZone": 0}])
         assert len(rows) == 1
         assert rows[0]["minutes_in_zone"] == 0.0
 
     def test_missing_boundaries_yield_none(self) -> None:
-        from garmin_cli.serializers import serialize_activity_hr_zones
         rows = serialize_activity_hr_zones([{"zoneNumber": 1, "secsInZone": 60}])
         assert rows[0]["zone_low_bpm"] is None
         assert rows[0]["zone_high_bpm"] is None
@@ -1677,10 +1657,6 @@ class TestSerializeActivityHrZones:
         """Guard against COLUMNS_ACTIVITY_HR_ZONES drifting from the row shape
         (regression: seconds_in_zone was emitted but missing from the column
         tuple, so table/CSV output silently dropped it)."""
-        from garmin_cli.serializers import (
-            COLUMNS_ACTIVITY_HR_ZONES,
-            serialize_activity_hr_zones,
-        )
         rows = serialize_activity_hr_zones(
             [{"zoneNumber": 1, "zoneLowBoundary": 90, "zoneHighBoundary": 109, "secsInZone": 600}]
         )
@@ -1762,12 +1738,6 @@ class TestSerializeCapabilityManifest:
         not_applicable: tuple[str, ...],
         absent: tuple[str, ...],
     ) -> None:
-        from garmin_cli.serializers import (
-            MANIFEST_REASON_ABSENT,
-            MANIFEST_REASON_NOT_APPLICABLE,
-            serialize_activity_detail,
-            serialize_capability_manifest,
-        )
         raw = {"activityId": 1, "activityType": {"typeKey": type_key}, **metrics}
         projected = serialize_activity_detail(raw)[0]
         manifest = serialize_capability_manifest(raw, projected)
@@ -1780,11 +1750,6 @@ class TestSerializeCapabilityManifest:
             assert fields.get(key) == MANIFEST_REASON_ABSENT
 
     def test_universal_entry_only_emits_absent_never_not_applicable(self) -> None:
-        from garmin_cli.serializers import (
-            MANIFEST_REASON_NOT_APPLICABLE,
-            serialize_activity_detail,
-            serialize_capability_manifest,
-        )
         # max_hr is universal (sports=None); for any sport it should never be
         # tagged not_applicable. Test for cycling, running, swim.
         for type_key in ("cycling", "running", "lap_swimming", "open_water_swimming"):
@@ -1803,7 +1768,6 @@ class TestSerializeCapabilityManifest:
         ],
     )
     def test_leg_index_on_every_entry(self, kwargs: dict[str, int], expected: int | None) -> None:
-        from garmin_cli.serializers import serialize_capability_manifest
         raw = {"activityId": 1, "activityType": {"typeKey": "running"}}
         manifest = serialize_capability_manifest(raw, **kwargs)
         assert manifest, "expected non-empty manifest for running activity"
@@ -1812,21 +1776,12 @@ class TestSerializeCapabilityManifest:
             assert type(entry["leg_index"]) is type(expected)
 
     def test_unknown_sport_marks_all_sport_specific_not_applicable(self) -> None:
-        from garmin_cli.serializers import (
-            MANIFEST_REASON_NOT_APPLICABLE,
-            serialize_capability_manifest,
-        )
         raw = {"activityId": 1, "activityType": {"typeKey": "weightlifting"}}
         manifest = serialize_capability_manifest(raw)
         sport_specific = [e for e in manifest if e["reason"] == MANIFEST_REASON_NOT_APPLICABLE]
         assert len(sport_specific) >= 5  # at least running + cycling + swim metrics
 
     def test_manifest_summary_counts(self) -> None:
-        from garmin_cli.serializers import (
-            MANIFEST_REASON_ABSENT,
-            MANIFEST_REASON_NOT_APPLICABLE,
-            manifest_summary_counts,
-        )
         manifest = [
             {"field": "a", "reason": MANIFEST_REASON_NOT_APPLICABLE, "leg_index": None},
             {"field": "b", "reason": MANIFEST_REASON_NOT_APPLICABLE, "leg_index": None},
@@ -1840,7 +1795,6 @@ class TestSerializeCapabilityManifest:
 class TestSerializeMetricsDescriptors:
 
     def test_returns_one_row_per_descriptor(self) -> None:
-        from garmin_cli.serializers import serialize_metrics_descriptors
         details = {
             "metricDescriptors": [
                 {"key": "directHeartRate", "unit": {"key": "bpm"}, "metricsIndex": 0},
@@ -1854,20 +1808,17 @@ class TestSerializeMetricsDescriptors:
         assert rows[1] == {"key": "directPower", "unit": "W", "metricsIndex": 1}
 
     def test_descriptor_with_string_unit(self) -> None:
-        from garmin_cli.serializers import serialize_metrics_descriptors
         details = {"metricDescriptors": [{"key": "x", "unit": "raw", "metricsIndex": 0}]}
         rows = serialize_metrics_descriptors(details)
         assert rows[0]["unit"] == "raw"
 
     def test_missing_unit_emits_none(self) -> None:
-        from garmin_cli.serializers import serialize_metrics_descriptors
         details = {"metricDescriptors": [{"key": "x", "metricsIndex": 7}]}
         rows = serialize_metrics_descriptors(details)
         assert rows[0]["unit"] is None
         assert rows[0]["metricsIndex"] == 7
 
     def test_empty_returns_empty(self) -> None:
-        from garmin_cli.serializers import serialize_metrics_descriptors
         assert serialize_metrics_descriptors({}) == []
         assert serialize_metrics_descriptors({"metricDescriptors": []}) == []
         assert serialize_metrics_descriptors(None) == []
@@ -1890,7 +1841,6 @@ class TestSerializeDetailMetrics:
     }
 
     def test_pivots_samples_to_rows(self) -> None:
-        from garmin_cli.serializers import serialize_detail_metrics
         rows = serialize_detail_metrics(self.DETAILS)
         assert len(rows) == 3
         assert rows[0] == {"directTimestamp": 1000, "directHeartRate": 120, "directPower": 200}
@@ -1898,14 +1848,11 @@ class TestSerializeDetailMetrics:
         assert rows[1] == {"directTimestamp": 2000, "directHeartRate": 130, "directPower": None}
 
     def test_metric_filter_selects_and_orders(self) -> None:
-        from garmin_cli.serializers import serialize_detail_metrics
         rows = serialize_detail_metrics(self.DETAILS, ("directPower", "directTimestamp"))
         assert list(rows[0].keys()) == ["directPower", "directTimestamp"]
         assert rows[0] == {"directPower": 200, "directTimestamp": 1000}
 
     def test_unknown_metric_raises_invalid_input(self) -> None:
-        from garmin_cli.exceptions import GarminCliError
-        from garmin_cli.serializers import serialize_detail_metrics
         with pytest.raises(GarminCliError) as excinfo:
             serialize_detail_metrics(self.DETAILS, ("nope",))
         assert excinfo.value.error_code == "INVALID_INPUT"
@@ -1913,7 +1860,6 @@ class TestSerializeDetailMetrics:
         assert "directHeartRate" in str(excinfo.value)
 
     def test_empty_or_malformed_returns_empty(self) -> None:
-        from garmin_cli.serializers import serialize_detail_metrics
         assert serialize_detail_metrics({}) == []
         assert serialize_detail_metrics(None) == []
         assert serialize_detail_metrics({"metricDescriptors": self.DETAILS["metricDescriptors"]}) == []
@@ -1955,27 +1901,19 @@ def test_workout_detail_tolerates_null_segments() -> None:
     [(2.778, "6:00"), (1000 / 359.4, "5:59"), (1000 / 359.6, "6:00"), (1000 / 299.7, "5:00"), (4.0, "4:10")],
 )
 def test_pace_from_speed_rounds_to_nearest_second(speed: float, pace: str) -> None:
-    from garmin_cli.units import pace_from_speed
-
     assert pace_from_speed(speed) == pace
 
 
 @pytest.mark.parametrize(("seconds", "pace"), [(359.6, "6:00"), (359.4, "5:59"), (250, "4:10"), ("299.7", "5:00")])
 def test_format_pace_seconds_rounds_to_nearest_second(seconds: Any, pace: str) -> None:
-    from garmin_cli.units import format_pace_seconds
-
     assert format_pace_seconds(seconds) == pace
 
 
 def test_threshold_pace_rejects_a_boolean_speed() -> None:
-    from garmin_cli.units import parse_flat_lactate
-
     assert parse_flat_lactate([{"speed": True}])["running"]["lactateThresholdPace"] is None
 
 
 @pytest.mark.parametrize("value", [float("nan"), float("inf"), -1.0, True, False])
 def test_pace_helpers_reject_non_finite_negative_and_bool(value: Any) -> None:
-    from garmin_cli.units import format_pace_seconds, pace_from_speed
-
     assert pace_from_speed(value) is None
     assert format_pace_seconds(value) is None

@@ -13,10 +13,11 @@ require_mcp()
 
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
+from garmin_cli.endpoints._base import _validate_numeric_id  # noqa: E402
 from garmin_cli.exceptions import GarminCliError  # noqa: E402
 from garmin_cli.mcp_server import create_mcp_server  # noqa: E402
-from garmin_cli.mcp_tools._shared import _envelope  # noqa: E402
-from tests.test_mcp_tools.support import _call, _config  # noqa: E402
+from garmin_cli.mcp_tools._shared import _collect_report_sections, _envelope, _validate_positive_id  # noqa: E402
+from tests.test_mcp_tools.support import _BASELINE_TOOLS, _call, _config  # noqa: E402
 
 
 _ID_TOOLS = [
@@ -60,8 +61,6 @@ def test_id_parameters_reject_coercible_non_ints_at_schema_validation(
 
 @pytest.mark.parametrize("value", [True, False, 1.0, 2.5, 0, -3, "7"])
 def test_validate_positive_id_rejects_non_int_and_non_positive(value: Any) -> None:
-    from garmin_cli.mcp_tools._shared import _validate_positive_id
-
     with pytest.raises(ToolError, match="positive integer"):
         _validate_positive_id(value, "activity_id")
 
@@ -70,16 +69,12 @@ def test_validate_positive_id_rejects_non_int_and_non_positive(value: Any) -> No
     "value", [True, 1.0, 2.5, 0, -3, "-3", "abc", None, " 12\n", "+12", "1_2", "١٢", "0", "9" * 21, "9" * 5000]
 )
 def test_validate_numeric_id_rejects_bool_float_and_non_positive(value: Any) -> None:
-    from garmin_cli.endpoints._base import _validate_numeric_id
-
     with pytest.raises(GarminCliError) as exc_info:
         _validate_numeric_id(value, "activity_id")
     assert exc_info.value.error_code == "INVALID_INPUT"
 
 
 def test_validate_numeric_id_accepts_ints_and_digit_strings() -> None:
-    from garmin_cli.endpoints._base import _validate_numeric_id
-
     assert _validate_numeric_id(12, "activity_id") == 12
     assert _validate_numeric_id("12", "activity_id") == 12
 
@@ -115,63 +110,7 @@ def test_envelope_cap_pages_and_sets_next_offset() -> None:
 
 
 class TestToolRegistration:
-    EXPECTED_TOOLS = frozenset({
-        "health_sleep",
-        "health_hrv",
-        "health_weight",
-        "health_daily_summary",
-        "health_steps",
-        "health_intensity_minutes",
-        "health_body_battery",
-        "health_stress",
-        "health_spo2",
-        "health_resting_hr",
-        "health_readiness",
-        "health_training_status",
-        "activity_list",
-        "activity_get",
-        "activity_weather",
-        "activity_laps",
-        "activity_hr_zones",
-        "activity_metrics_describe",
-        "activity_detail_metrics",
-        "activity_download",
-        "activity_upload",
-        "activity_delete",
-        "activity_rename",
-        "activity_set_type",
-        "workout_list",
-        "workout_get",
-        "workout_calendar",
-        "workout_create",
-        "workout_schedule",
-        "workout_update",
-        "workout_delete",
-        "workout_unschedule",
-        "workout_send_to_device",
-        "performance_thresholds",
-        "performance_race_predictions",
-        "performance_personal_records",
-        "performance_endurance_score",
-        "performance_hill_score",
-        "performance_vo2max",
-        "performance_zones",
-        "performance_ftp_history",
-        "performance_acclimation",
-        "performance_cycling_ability",
-        "performance_power_curve",
-        "performance_fastest_splits",
-        "device_list",
-        "login_status",
-        "server_doctor",
-        "submit_mfa_code",
-        "report_snapshot",
-        "coach_snapshot",
-        "training_plan_reconcile",
-        "training_plan_preview",
-        "training_plan_apply",
-        "training_plan_reschedule",
-    })
+    EXPECTED_TOOLS = _BASELINE_TOOLS | {"workout_send_to_device"}
 
     def test_all_tools_registered(self) -> None:
         server = create_mcp_server(_config())
@@ -369,8 +308,6 @@ class TestImportGuard:
 
 class TestCollectReportSections:
     def test_ok_sections_collected(self) -> None:
-        from garmin_cli.mcp_tools._shared import _collect_report_sections
-
         specs = [
             ("a", lambda: [1], lambda raw: [{"v": 1}]),
             ("b", lambda: [2], lambda raw: [{"v": 2}]),
@@ -380,16 +317,12 @@ class TestCollectReportSections:
         assert unavailable == []
 
     def test_empty_section_marked_no_data(self) -> None:
-        from garmin_cli.mcp_tools._shared import _collect_report_sections
-
         specs = [("a", lambda: [], lambda raw: [])]
         sections, unavailable = _collect_report_sections(specs)
         assert sections == {"a": []}
         assert unavailable == [{"section": "a", "reason": "no_data"}]
 
     def test_not_found_isolated(self) -> None:
-        from garmin_cli.mcp_tools._shared import _collect_report_sections
-
         def boom() -> Any:
             raise GarminCliError(error="missing", error_code="NOT_FOUND")
 
@@ -402,8 +335,6 @@ class TestCollectReportSections:
         assert unavailable == [{"section": "a", "reason": "not_found"}]
 
     def test_fatal_error_propagates(self) -> None:
-        from garmin_cli.mcp_tools._shared import _collect_report_sections
-
         def rate_limited() -> Any:
             raise GarminCliError(error="slow down", error_code="RATE_LIMITED")
 

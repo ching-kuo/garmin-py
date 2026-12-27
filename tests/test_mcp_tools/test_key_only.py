@@ -6,9 +6,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import requests
 
-from tests.helpers import require_mcp
+from tests.helpers import make_requests_http_error, require_mcp
 
 require_mcp()
 
@@ -42,7 +41,6 @@ _PAYLOADS: list[tuple[str, Any]] = [
     ("/usersummary-service/v2/dailysummaries", _fixture(f"usersummary-service-v2-dailysummaries__{_DAY}")),
     ("/weight-service/weight/range/", _fixture("weight-service-weight-range-2026-07-01-2026-07-01__includeAll=true")),
     ("/spo2acclimation/", _fixture("wellness-service-wellness-daily-spo2acclimation-2026-07-01")),
-    ("/wellness-service/wellness/dailyHeartRate", {"calendarDate": "2026-07-01", "restingHeartRate": 49}),
     (
         "/metrics-service/metrics/maxmet/",
         [{"generic": {"calendarDate": "2026-07-01", "vo2MaxValue": 54.0, "vo2MaxPreciseValue": 54.1}}],
@@ -114,9 +112,7 @@ def test_uncovered_tools_say_a_login_is_needed(server: Any, tool: str, args: dic
 
 
 def test_a_rejected_key_points_at_a_new_key_not_at_a_login(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    rejected = requests.Response()
-    rejected.status_code = 401
-    rejected._content = b""
+    rejected = make_requests_http_error(401).response
     monkeypatch.setenv(personal_api.API_KEY_ENV, "key-1")
     monkeypatch.setattr(personal_api.requests, "request", lambda *_args, **_kwargs: rejected)
     server = create_mcp_server(_config(garth_home=str(tmp_path / "no-home"), email=None, password=None))

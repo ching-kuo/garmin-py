@@ -13,25 +13,11 @@ from garmin_cli.date_utils import resolve_date_range, today
 TODAY = date.today()
 
 
-def _resolve(**kwargs: Any) -> tuple[date, date]:
+def _resolve(
+    date: Any = None, from_date: Any = None, to_date: Any = None, days: Any = None, ahead: Any = None, default_days: int = 1
+) -> tuple[date, date]:
     """Call resolve_date_range with sensible defaults for unspecified args."""
-    defaults: dict[str, Any] = {
-        "date": None,
-        "from_date": None,
-        "to_date": None,
-        "days": None,
-        "ahead": None,
-        "default_days": 1,
-    }
-    defaults.update(kwargs)
-    return resolve_date_range(
-        defaults["date"],
-        defaults["from_date"],
-        defaults["to_date"],
-        defaults["days"],
-        defaults["ahead"],
-        defaults["default_days"],
-    )
+    return resolve_date_range(date, from_date, to_date, days, ahead, default_days)
 
 
 class TestResolveDefault:

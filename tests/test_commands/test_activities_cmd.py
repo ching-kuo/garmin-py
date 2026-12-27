@@ -10,9 +10,16 @@ import pytest
 from click.testing import CliRunner, Result
 
 from garmin_cli.cli import cli
+from garmin_cli.exceptions import GarminCliError
+from garmin_cli.serializers import COLUMNS_ACTIVITY_DETAIL
 from tests.helpers import make_http_error
 
 both_error_modes = pytest.mark.parametrize("mode", [[], ["--json"]], ids=["table", "json"])
+
+
+@pytest.fixture(autouse=True)
+def _no_login(mocker: Any) -> None:
+    mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
 
 
 def _assert_error(result: Result, mode: list[str], error_code: str, message: str) -> None:
@@ -41,7 +48,6 @@ class TestActivityListCommand:
     def test_list_json_envelope(
         self, mocker: Any, raw: list[dict[str, Any]], rows: list[dict[str, Any]]
     ) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.list_activities",
             return_value=raw,
@@ -82,7 +88,6 @@ class TestActivityListCommand:
             "garmin_cli.commands.activities.list_activities",
             return_value=[],
         )
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.serialize_activity_summary",
             return_value=[],
@@ -129,8 +134,6 @@ class TestActivityListCommand:
         auth.assert_not_called()
 
     def test_list_auth_failure_exit_1(self, mocker: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
         mocker.patch(
             "garmin_cli.commands.activities.ensure_authenticated",
             side_effect=GarminCliError(error="No creds", error_code="AUTH_MISSING"),
@@ -140,8 +143,6 @@ class TestActivityListCommand:
         assert result.exit_code == 1
 
     def test_list_auth_failure_json_error_envelope(self, mocker: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
         mocker.patch(
             "garmin_cli.commands.activities.ensure_authenticated",
             side_effect=GarminCliError(error="No creds", error_code="AUTH_MISSING"),
@@ -158,7 +159,6 @@ class TestActivityListCommand:
             "garmin_cli.commands.activities.list_activities",
             return_value=[],
         )
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.serialize_activity_summary",
             return_value=[],
@@ -171,7 +171,6 @@ class TestActivityListCommand:
         assert call_kwargs.kwargs.get("end_date") is not None
 
     def test_list_date_range_in_json_envelope(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.list_activities",
             return_value=[],
@@ -197,7 +196,6 @@ class TestActivityGetCommand:
         "row", [{"id": 12345678, "name": "Run"}, {"id": 12345678}], ids=["named", "id-only"]
     )
     def test_get_singleton_wrapped_in_list(self, mocker: Any, row: dict[str, Any]) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={"activityId": 12345678},
@@ -214,9 +212,6 @@ class TestActivityGetCommand:
         assert isinstance(parsed["data"], list)
 
     def test_get_not_found_exit_1(self, mocker: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             side_effect=GarminCliError(error="Not found", error_code="NOT_FOUND"),
@@ -226,9 +221,6 @@ class TestActivityGetCommand:
         assert result.exit_code == 1
 
     def test_get_not_found_json_error_envelope(self, mocker: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             side_effect=GarminCliError(error="Not found", error_code="NOT_FOUND"),
@@ -241,7 +233,6 @@ class TestActivityGetCommand:
         assert parsed["error_code"] == "NOT_FOUND"
 
     def test_get_detail_table_extended_columns(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={"activityId": 12345678},
@@ -266,7 +257,6 @@ class TestActivityGetCommand:
 
     @pytest.mark.parametrize("flag", ["--detail", "-d"])
     def test_get_detail_json_extended_fields(self, mocker: Any, flag: str) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={"activityId": 12345678},
@@ -296,7 +286,6 @@ class TestActivityGetCommand:
         assert "elevation_gain_m" in parsed["data"][0]
 
     def test_get_detail_short_flag(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={"activityId": 12345678},
@@ -320,7 +309,6 @@ class TestActivityGetCommand:
         mock_detail.assert_called_once()
 
     def test_get_detail_csv_extended_fields(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={"activityId": 12345678},
@@ -345,7 +333,6 @@ class TestActivityGetCommand:
         assert "calories" in result.output
 
     def test_get_default_no_detail_unchanged(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={"activityId": 12345678},
@@ -360,7 +347,6 @@ class TestActivityGetCommand:
         mock_summary.assert_called_once()
 
     def test_get_detail_multisport_parent_json(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={
@@ -370,21 +356,6 @@ class TestActivityGetCommand:
                 "childIds": [101, 102],
             },
         )
-        detail = mocker.patch(
-            "garmin_cli.commands.activities.serialize_activity_detail",
-            return_value=[{
-                "id": 100, "date": "2026-04-06T06:00:00", "name": "Tri",
-                "type": "multi_sport", "distance_km": None, "duration_min": None,
-                "avg_hr": None, "max_hr": None, "calories": None,
-                "elevation_gain_m": None, "elevation_loss_m": None,
-                "avg_speed_kmh": None, "max_speed_kmh": None,
-                "avg_cadence_spm": None, "avg_cadence_rpm": None,
-                "avg_power_w": None, "max_power_w": None, "norm_power_w": None,
-                "tss": None, "intensity_factor": None,
-            }],
-        )
-        # The manifest serializes each child through the service's import.
-        mocker.patch("garmin_cli.services.activities.serialize_activity_detail", detail)
         mocker.patch(
             "garmin_cli.commands.activities.get_multisport_children",
             return_value=[
@@ -411,7 +382,6 @@ class TestActivityGetCommand:
         assert len(parsed["children"]) == 2
 
     def test_get_detail_multisport_parent_table(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={
@@ -421,20 +391,6 @@ class TestActivityGetCommand:
                 "childIds": [101],
             },
         )
-        detail = mocker.patch(
-            "garmin_cli.commands.activities.serialize_activity_detail",
-            return_value=[{
-                "id": 100, "date": "2026-04-06T06:00:00", "name": "Tri",
-                "type": "multi_sport", "distance_km": None, "duration_min": None,
-                "avg_hr": None, "max_hr": None, "calories": None,
-                "elevation_gain_m": None, "elevation_loss_m": None,
-                "avg_speed_kmh": None, "max_speed_kmh": None,
-                "avg_cadence_spm": None, "avg_cadence_rpm": None,
-                "avg_power_w": None, "max_power_w": None, "norm_power_w": None,
-                "tss": None, "intensity_factor": None,
-            }],
-        )
-        mocker.patch("garmin_cli.services.activities.serialize_activity_detail", detail)
         mocker.patch(
             "garmin_cli.commands.activities.get_multisport_children",
             return_value=[{"activityId": 101, "activityName": "Run", "activityType": {"typeKey": "running"}}],
@@ -449,7 +405,6 @@ class TestActivityGetCommand:
         assert "Child activities:" in result.output
 
     def test_get_detail_multisport_csv_includes_parent(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={
@@ -489,7 +444,6 @@ class TestActivityGetCommand:
         manifest.assert_not_called()
 
     def test_get_detail_all_null_extended_renders(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={"activityId": 12345678},
@@ -516,7 +470,6 @@ class TestSportAwareActivityGet:
     """Verify CLI uses sport-aware columns for table and union for CSV."""
 
     def test_running_table_omits_cycling_power_columns(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={
@@ -533,7 +486,6 @@ class TestSportAwareActivityGet:
         assert "avg_ground_contact_time" in result.output
 
     def test_cycling_table_omits_running_dynamics_columns(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={
@@ -550,7 +502,6 @@ class TestSportAwareActivityGet:
         assert "avg_stride_length" not in result.output
 
     def test_swim_table_omits_cycling_and_running_columns(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={
@@ -567,9 +518,6 @@ class TestSportAwareActivityGet:
         assert "avg_ground_contact_time" not in result.output
 
     def test_csv_uses_stable_union_header(self, mocker: Any) -> None:
-        from garmin_cli.serializers import COLUMNS_ACTIVITY_DETAIL
-
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={
@@ -591,7 +539,6 @@ class TestSportAwareActivityGet:
             "avg_power_w", "max_power_w", "norm_power_w",
             "tss", "intensity_factor",
         )
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={
@@ -605,7 +552,6 @@ class TestSportAwareActivityGet:
         assert tuple(header_columns[: len(legacy_prefix)]) == legacy_prefix
 
     def test_json_returns_union_keys_with_nulls_for_other_sports(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={
@@ -628,7 +574,6 @@ class TestSportAwareActivityGet:
 class TestCapabilityManifestInCli:
 
     def test_json_envelope_includes_unavailable_for_running(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={"activityId": 1, "activityType": {"typeKey": "running"}},
@@ -644,7 +589,6 @@ class TestCapabilityManifestInCli:
         assert reasons.get("swolf") == "not_applicable_to_sport"
 
     def test_table_renders_footnote_when_manifest_non_empty(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={"activityId": 1, "activityType": {"typeKey": "lap_swimming"}},
@@ -657,7 +601,6 @@ class TestCapabilityManifestInCli:
         assert "not applicable" in result.output
 
     def test_csv_does_not_emit_manifest(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={"activityId": 1, "activityType": {"typeKey": "running"}},
@@ -670,7 +613,6 @@ class TestCapabilityManifestInCli:
         assert "Note:" not in result.output
 
     def test_summary_only_does_not_emit_manifest(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={"activityId": 1, "activityType": {"typeKey": "running"}},
@@ -685,7 +627,6 @@ class TestCapabilityManifestInCli:
         assert "Note:" not in result.output
 
     def test_multisport_envelope_unions_child_manifests_with_leg_index(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={
@@ -733,7 +674,6 @@ class TestActivityLapsCommand:
     def test_laps_invoke_raw_url_splits(
         self, mocker: Any, type_key: str, laps: list[dict[str, Any]]
     ) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={"activityId": 1, "activityType": {"typeKey": type_key}},
@@ -755,7 +695,6 @@ class TestActivityLapsCommand:
         assert parsed["data"][0]["lap_index"] == 1
 
     def test_lap_swim_invokes_typed_splits(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={"activityId": 1, "activityType": {"typeKey": "lap_swimming"}},
@@ -779,14 +718,12 @@ class TestActivityLapsCommand:
         assert parsed["data"][0]["stroke_type"] == "FREESTYLE"
 
     @both_error_modes
-    def test_invalid_id_returns_exit_code_1(self, mocker: Any, mode: list[str]) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
+    def test_invalid_id_returns_exit_code_1(self, mode: list[str]) -> None:
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, [*mode, "activity", "laps", "abc"])
         _assert_error(result, mode, "INVALID_INPUT", "activity_id")
 
     def test_get_with_laps_flag_includes_laps_in_envelope(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={"activityId": 1, "activityType": {"typeKey": "cycling"}, "averagePower": 200},
@@ -804,7 +741,6 @@ class TestActivityLapsCommand:
         assert parsed["data"][0]["avg_power_w"] == 200
 
     def test_multisport_parent_laps_fan_out_with_leg_index(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={
@@ -843,7 +779,6 @@ class TestActivityLapsCommand:
     def test_get_detail_laps_multisport_fetches_children_once(self, mocker: Any) -> None:
         """`activity get --detail --laps` reuses the children already fetched
         for the child-activities envelope instead of re-fetching them for laps."""
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={
@@ -880,7 +815,6 @@ class TestActivityLapsCommand:
         assert leg_indices == {0, 1}
 
     def test_get_without_laps_flag_omits_laps(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity",
             return_value={"activityId": 1, "activityType": {"typeKey": "cycling"}},
@@ -895,7 +829,6 @@ class TestActivityLapsCommand:
 class TestActivityZonesCommand:
 
     def test_zones_returns_envelope(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity_hr_in_timezones",
             return_value=[
@@ -912,7 +845,6 @@ class TestActivityZonesCommand:
         assert parsed["data"][0]["minutes_in_zone"] == 10.0
 
     def test_zones_table_renders(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity_hr_in_timezones",
             return_value=[
@@ -931,7 +863,6 @@ class TestActivityZonesCommand:
         assert durations == [[60 * z, z] for z in range(1, 6)]
 
     def test_zones_empty_data_renders_no_data(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity_hr_in_timezones",
             return_value=[],
@@ -942,8 +873,7 @@ class TestActivityZonesCommand:
         assert result.output == "(no data)\n"
 
     @both_error_modes
-    def test_zones_invalid_id_exits_1(self, mocker: Any, mode: list[str]) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
+    def test_zones_invalid_id_exits_1(self, mode: list[str]) -> None:
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, [*mode, "activity", "zones", "abc"])
         _assert_error(result, mode, "INVALID_INPUT", "activity_id")
@@ -962,7 +892,6 @@ class TestActivityWeatherCommand:
     def test_weather_json_envelope(
         self, mocker: Any, raw: dict[str, Any], temp_c: float, humidity: int | None
     ) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.get_activity_weather",
             return_value=raw,
@@ -977,7 +906,6 @@ class TestActivityWeatherCommand:
 
     @both_error_modes
     def test_weather_not_found_exit_1(self, mocker: Any, mode: list[str]) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.endpoints.activities.garth.connectapi", side_effect=make_http_error(404)
         )
@@ -989,7 +917,6 @@ class TestActivityWeatherCommand:
 class TestActivityDownloadCommand:
 
     def test_download_writes_file_and_reports_envelope(self, mocker: Any, tmp_path: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch("garmin_cli.commands.activities.download_activity", return_value=b"FITBYTES")
         out = tmp_path / "ride.zip"
         runner = CliRunner(mix_stderr=False)
@@ -1007,7 +934,6 @@ class TestActivityDownloadCommand:
         assert row["size_bytes"] == len(b"FITBYTES")
 
     def test_download_refuses_overwrite_without_force(self, mocker: Any, tmp_path: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         dl = mocker.patch("garmin_cli.commands.activities.download_activity", return_value=b"X")
         existing = tmp_path / "exists.zip"
         existing.write_bytes(b"OLD")
@@ -1023,7 +949,6 @@ class TestActivityDownloadCommand:
         assert existing.read_bytes() == b"OLD"
 
     def test_download_force_overwrites(self, mocker: Any, tmp_path: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch("garmin_cli.commands.activities.download_activity", return_value=b"NEW")
         existing = tmp_path / "exists.zip"
         existing.write_bytes(b"OLD")
@@ -1035,7 +960,6 @@ class TestActivityDownloadCommand:
         assert existing.read_bytes() == b"NEW"
 
     def test_download_default_filename(self, mocker: Any, tmp_path: Any, monkeypatch: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch("garmin_cli.commands.activities.download_activity", return_value=b"D")
         monkeypatch.chdir(tmp_path)
         runner = CliRunner(mix_stderr=False)
@@ -1056,7 +980,6 @@ class TestActivityDownloadCommand:
         auth.assert_not_called()
 
     def test_download_missing_output_dir_fails_before_network(self, mocker: Any, tmp_path: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         dl = mocker.patch("garmin_cli.commands.activities.download_activity", return_value=b"X")
         missing = tmp_path / "no_such_dir" / "out.zip"
         runner = CliRunner(mix_stderr=False)
@@ -1069,7 +992,6 @@ class TestActivityDownloadCommand:
 class TestActivityUploadCommand:
 
     def test_upload_reports_new_activity_id(self, mocker: Any, tmp_path: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.upload_activity",
             return_value={"detailedImportResult": {"successes": [{"internalId": 555}]}},
@@ -1084,7 +1006,6 @@ class TestActivityUploadCommand:
         assert row["status"] == "uploaded"
 
     def test_upload_missing_file_errors(self, mocker: Any, tmp_path: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         up = mocker.patch("garmin_cli.endpoints.activities.garth.upload_activity")
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["--json", "activity", "upload", str(tmp_path / "nope.fit")])
@@ -1095,7 +1016,6 @@ class TestActivityUploadCommand:
     def test_upload_rejected_import_reports_rejected(self, mocker: Any, tmp_path: Any) -> None:
         # Garmin returns HTTP 200 with failures (e.g. duplicate activity); the
         # row must not claim success.
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.activities.upload_activity",
             return_value={"detailedImportResult": {"successes": [], "failures": [{"messages": ["dupe"]}]}},
@@ -1113,7 +1033,6 @@ class TestActivityUploadCommand:
 class TestActivityDeleteCommand:
 
     def test_delete_with_confirm_flag(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         dele = mocker.patch("garmin_cli.commands.activities.delete_activity")
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["--json", "activity", "delete", "12345", "--confirm"])
@@ -1139,7 +1058,6 @@ class TestActivityDeleteCommand:
     @pytest.mark.parametrize("answer", ["", "\n", "maybe\n", "no\n"])
     def test_delete_aborts_on_eof_or_non_yes(self, mocker: Any, answer: str) -> None:
         mocker.patch("garmin_cli.commands._options.stdin_is_tty", return_value=True)
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         dele = mocker.patch("garmin_cli.commands.activities.delete_activity")
         result = CliRunner(mix_stderr=False).invoke(
             cli, ["activity", "delete", "12345"], input=answer
@@ -1150,7 +1068,6 @@ class TestActivityDeleteCommand:
 
     def test_delete_proceeds_when_confirmed_interactively(self, mocker: Any) -> None:
         mocker.patch("garmin_cli.commands._options.stdin_is_tty", return_value=True)
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         dele = mocker.patch("garmin_cli.commands.activities.delete_activity")
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["activity", "delete", "12345"], input="y\n")
@@ -1181,7 +1098,6 @@ class TestActivityDeleteCommand:
         auth.assert_not_called()
 
     def test_delete_yes_alias_skips_prompt(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         dele = mocker.patch("garmin_cli.commands.activities.delete_activity")
         result = CliRunner(mix_stderr=False).invoke(cli, ["activity", "delete", "12345", "-y"])
         assert result.exit_code == 0
@@ -1191,7 +1107,6 @@ class TestActivityDeleteCommand:
 class TestActivityRenameCommand:
 
     def test_rename_reports_new_name(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         rename = mocker.patch("garmin_cli.commands.activities.set_activity_name")
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["--json", "activity", "rename", "12345", "Evening Ride"])
@@ -1202,7 +1117,6 @@ class TestActivityRenameCommand:
 
     @both_error_modes
     def test_rename_empty_name_exit_1(self, mocker: Any, mode: list[str]) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         rename = mocker.patch("garmin_cli.endpoints.activities.garth.set_activity_name")
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, [*mode, "activity", "rename", "12345", ""])
@@ -1213,7 +1127,6 @@ class TestActivityRenameCommand:
 class TestActivitySetTypeCommand:
 
     def test_set_type_reports_type(self, mocker: Any) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         set_type = mocker.patch("garmin_cli.commands.activities.set_activity_type")
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["--json", "activity", "set-type", "12345", "cycling"])
@@ -1224,7 +1137,6 @@ class TestActivitySetTypeCommand:
 
     @both_error_modes
     def test_set_type_unknown_key_exit_1(self, mocker: Any, mode: list[str]) -> None:
-        mocker.patch("garmin_cli.commands.activities.ensure_authenticated")
         mocker.patch(
             "garmin_cli.endpoints.activities.garth.get_activity_types",
             return_value=[{"typeKey": "running", "typeId": 1, "parentTypeId": 17}],

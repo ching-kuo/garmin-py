@@ -10,6 +10,7 @@ import pytest
 from click.testing import CliRunner
 
 from garmin_cli.cli import cli
+from garmin_cli.exceptions import GarminCliError
 
 
 class TestWorkoutListCommand:
@@ -46,8 +47,6 @@ class TestWorkoutListCommand:
         assert parsed["count"] == len(workouts)
 
     def test_list_auth_failure_exit_1(self, mocker: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
         mocker.patch(
             "garmin_cli.commands.workouts.ensure_authenticated",
             side_effect=GarminCliError(error="No creds", error_code="AUTH_MISSING"),
@@ -57,8 +56,6 @@ class TestWorkoutListCommand:
         assert result.exit_code == 1
 
     def test_list_auth_failure_json_envelope(self, mocker: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
         mocker.patch(
             "garmin_cli.commands.workouts.ensure_authenticated",
             side_effect=GarminCliError(error="No creds", error_code="AUTH_MISSING"),
@@ -86,20 +83,9 @@ class TestWorkoutListCommand:
         assert parsed["ok"] is False
         assert parsed["error_code"] == "INVALID_INPUT"
 
-    def test_list_table_output_contains_workout_data(self, mocker: Any) -> None:
+    def test_list_table_output_contains_workout_data(self, mocker: Any, sample_workout_raw: Any) -> None:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.workouts.list_workouts",
-            return_value=[
-                {
-                    "workoutId": 987654,
-                    "workoutName": "Tempo Run",
-                    "sportType": {"sportTypeKey": "running"},
-                    "estimatedDurationInSecs": 3600,
-                    "description": "4x10min at threshold pace",
-                }
-            ],
-        )
+        mocker.patch("garmin_cli.commands.workouts.list_workouts", return_value=[sample_workout_raw])
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["workout", "list"])
         assert result.exit_code == 0
@@ -129,8 +115,6 @@ class TestWorkoutGetCommand:
         assert isinstance(parsed["data"], list)
 
     def test_get_not_found_exit_1(self, mocker: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.workouts.get_workout",
@@ -141,8 +125,6 @@ class TestWorkoutGetCommand:
         assert result.exit_code == 1
 
     def test_get_not_found_json_error(self, mocker: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
         mocker.patch(
             "garmin_cli.commands.workouts.get_workout",
@@ -154,18 +136,9 @@ class TestWorkoutGetCommand:
         assert parsed["ok"] is False
         assert parsed["error_code"] == "NOT_FOUND"
 
-    def test_get_csv_output_contains_workout_data(self, mocker: Any) -> None:
+    def test_get_csv_output_contains_workout_data(self, mocker: Any, sample_workout_raw: Any) -> None:
         mocker.patch("garmin_cli.commands.workouts.ensure_authenticated")
-        mocker.patch(
-            "garmin_cli.commands.workouts.get_workout",
-            return_value={
-                "workoutId": 987654,
-                "workoutName": "Tempo Run",
-                "sportType": {"sportTypeKey": "running"},
-                "estimatedDurationInSecs": 3600,
-                "description": "4x10min at threshold pace",
-            },
-        )
+        mocker.patch("garmin_cli.commands.workouts.get_workout", return_value=sample_workout_raw)
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(cli, ["--format", "csv", "workout", "get", "987654"])
         assert result.exit_code == 0
@@ -242,8 +215,6 @@ class TestWorkoutCalendarCommand:
         mock_calendar.assert_called_once_with(*expected)
 
     def test_calendar_auth_error_exit_1(self, mocker: Any) -> None:
-        from garmin_cli.exceptions import GarminCliError
-
         mocker.patch(
             "garmin_cli.commands.workouts.ensure_authenticated",
             side_effect=GarminCliError(error="No creds", error_code="AUTH_MISSING"),

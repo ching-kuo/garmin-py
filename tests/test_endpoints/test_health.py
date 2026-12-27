@@ -225,9 +225,9 @@ class TestDailyHealthRangeHelpers:
         assert [row["date"] for row in rows] == ["2026-03-11", "2026-03-12"]
 
 
-def _summaries(**blocks: dict[str, dict[str, Any] | None]) -> dict[str, Any]:
+def _summaries(**blocks: dict[str, Any]) -> dict[str, Any]:
     """A v2 dailysummaries payload: one item per date with the given blocks."""
-    return {"data": [{"calendarDate": day, **block} for day, block in blocks.items() if block is not None]}
+    return {"data": [{"calendarDate": day, **block} for day, block in blocks.items()]}
 
 
 class TestStressRange:

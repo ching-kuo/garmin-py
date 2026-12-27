@@ -153,7 +153,7 @@ def test_parse_time_errors_resolve_format(args: list[str], expected: str) -> Non
         assert result.stderr.strip()
 
 
-def test_nested_parse_error_deepest_level_wins_and_is_labeled(mocker: Any) -> None:
+def test_nested_parse_error_deepest_level_wins_and_is_labeled() -> None:
     result = CliRunner(mix_stderr=False).invoke(
         cli, ["login", "--json", "status", "--format", "table", "--bogus"]
     )
@@ -165,7 +165,7 @@ def test_nested_parse_error_deepest_level_wins_and_is_labeled(mocker: Any) -> No
     assert json.loads(result.stdout)["command"] == "login status"
 
 
-def test_reused_obj_does_not_leak_previous_state(mocker: Any) -> None:
+def test_reused_obj_does_not_leak_previous_state() -> None:
     obj: dict[str, Any] = {"parsed_command": "stale", "config": None}
 
     result = CliRunner(mix_stderr=False).invoke(cli, ["--json", "no-such-command"], obj=obj)

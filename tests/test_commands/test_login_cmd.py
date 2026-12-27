@@ -25,28 +25,26 @@ def _interactive_terminal(mocker: Any, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture
+def garth(mocker: Any) -> MagicMock:
+    return mocker.patch("garmin_cli.commands.login.garth", MagicMock())
+
+
 def _run_login(
     args: list[str],
     mocker: Any,
     *,
     garth_side_effect: Exception | None = None,
     input: str | None = None,
-    tmp_path: Path | None = None,
+    tmp_path: Path,
 ) -> Any:
     mock_garth = MagicMock()
     if garth_side_effect is not None:
         mock_garth.login.side_effect = garth_side_effect
     mocker.patch("garmin_cli.commands.login.garth", mock_garth)
-    runner = CliRunner(mix_stderr=False)
-    extra: dict[str, Any] = {}
-    if input is not None:
-        extra["input"] = input
-    if tmp_path is not None:
-        garth_dir = str(tmp_path / "garth")
-        full_args = ["--garmin-home", garth_dir] + args
-    else:
-        full_args = args
-    result = runner.invoke(cli, full_args, catch_exceptions=False, **extra)
+    result = CliRunner(mix_stderr=False).invoke(
+        cli, ["--garmin-home", str(tmp_path / "garth"), *args], input=input, catch_exceptions=False
+    )
     return result, mock_garth
 
 
@@ -151,15 +149,13 @@ class TestLoginCommand:
         mock_garth.save.assert_called_once_with(str(garth_dir), mock_garth.login.return_value)
 
     def test_login_rejects_symlink_garth_home(
-        self, mocker: Any, tmp_path: Path
+        self, garth: MagicMock, tmp_path: Path
     ) -> None:
         target_dir = tmp_path / "target"
         target_dir.mkdir(mode=0o700)
         symlink_dir = tmp_path / "garth"
         symlink_dir.symlink_to(target_dir, target_is_directory=True)
 
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(
             cli,
@@ -176,7 +172,7 @@ class TestLoginCommand:
         assert result.exit_code == 1
         parsed = json.loads(result.output)
         assert parsed["error_code"] == "AUTH_FAILED"
-        mock_garth.save.assert_not_called()
+        garth.save.assert_not_called()
 
 
 class TestInteractiveMfa:
@@ -192,13 +188,11 @@ class TestInteractiveMfa:
         return _login
 
     def test_tty_prompts_for_mfa_even_with_env_code(
-        self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, garth: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("GARMIN_MFA_CODE", "111111")
         seen: list[str] = []
-        mock_garth = MagicMock()
-        mock_garth.login.side_effect = self._login_that_asks_for_mfa(seen)
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
+        garth.login.side_effect = self._login_that_asks_for_mfa(seen)
         result = CliRunner(mix_stderr=False).invoke(
             cli,
             ["--garmin-home", str(tmp_path / "garth"), "login", "--email", "a@example.com",
@@ -210,11 +204,9 @@ class TestInteractiveMfa:
         assert result.exit_code == 0, result.output
         assert seen == ["222222"]  # prompted; the env code is ignored at a terminal
 
-    def test_tty_uses_explicit_mfa_code_option(self, mocker: Any, tmp_path: Path) -> None:
+    def test_tty_uses_explicit_mfa_code_option(self, garth: MagicMock, tmp_path: Path) -> None:
         seen: list[str] = []
-        mock_garth = MagicMock()
-        mock_garth.login.side_effect = self._login_that_asks_for_mfa(seen)
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
+        garth.login.side_effect = self._login_that_asks_for_mfa(seen)
 
         result = CliRunner(mix_stderr=False).invoke(
             cli,
@@ -226,15 +218,13 @@ class TestInteractiveMfa:
         assert result.exit_code == 0, result.output
         assert seen == ["333333"]
 
-    def test_rejected_mfa_code_has_its_own_message(self, mocker: Any, tmp_path: Path) -> None:
+    def test_rejected_mfa_code_has_its_own_message(self, garth: MagicMock, tmp_path: Path) -> None:
         from garminconnect import GarminConnectAuthenticationError
 
         seen: list[str] = []
-        mock_garth = MagicMock()
-        mock_garth.login.side_effect = self._login_that_asks_for_mfa(
+        garth.login.side_effect = self._login_that_asks_for_mfa(
             seen, GarminConnectAuthenticationError("Widget MFA failed")
         )
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
 
         result = CliRunner(mix_stderr=False).invoke(
             cli,
@@ -251,10 +241,8 @@ class TestInteractiveMfa:
 
 class TestLoginCommandFailure:
 
-    def test_token_save_failure_is_a_session_save_error(self, mocker: Any, tmp_path: Path) -> None:
-        mock_garth = MagicMock()
-        mock_garth.save.side_effect = PermissionError("read-only file system")
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
+    def test_token_save_failure_is_a_session_save_error(self, garth: MagicMock, tmp_path: Path) -> None:
+        garth.save.side_effect = PermissionError("read-only file system")
 
         result = CliRunner(mix_stderr=False).invoke(
             cli,
@@ -282,11 +270,9 @@ class TestLoginCommandFailure:
         assert "Garmin login failed" in result.stderr
 
     def test_login_failure_json_mode_outputs_error_envelope(
-        self, mocker: Any, tmp_path: Path
+        self, garth: MagicMock, tmp_path: Path
     ) -> None:
-        mock_garth = MagicMock()
-        mock_garth.login.side_effect = Exception("invalid credentials")
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
+        garth.login.side_effect = Exception("invalid credentials")
         garth_dir = str(tmp_path / "garth")
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(
@@ -331,10 +317,8 @@ class TestLoginCommandFailure:
 class TestLoginStatusLoggedIn:
 
     def test_status_shows_logged_in_message(
-        self, mocker: Any, tmp_path: Path
+        self, garth: MagicMock, tmp_path: Path
     ) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
         garth_dir = tmp_path / "garth"
         garth_dir.mkdir(mode=0o700)
         runner = CliRunner(mix_stderr=False)
@@ -371,14 +355,12 @@ class TestLoginStatusLoggedIn:
         ]
 
     def test_status_without_a_session_says_what_the_key_covers(
-        self, mocker: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, garth: MagicMock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from garmin_cli import personal_api
 
         monkeypatch.setenv(personal_api.API_KEY_ENV, "key-1")
-        mock_garth = MagicMock()
-        mock_garth.resume.side_effect = FileNotFoundError("no token store")
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
+        garth.resume.side_effect = FileNotFoundError("no token store")
         garth_dir = tmp_path / "garth"
         garth_dir.mkdir(mode=0o700)
 
@@ -398,10 +380,8 @@ class TestLoginStatusLoggedIn:
         assert personal_api.KEY_ONLY_NOTE not in with_credentials.stdout
 
     def test_status_json_mode_data_contains_authenticated_flag(
-        self, mocker: Any, tmp_path: Path
+        self, garth: MagicMock, tmp_path: Path
     ) -> None:
-        mock_garth = MagicMock()
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
         garth_dir = tmp_path / "garth"
         garth_dir.mkdir(mode=0o700)
         runner = CliRunner(mix_stderr=False)
@@ -420,11 +400,9 @@ class TestLoginStatusLoggedIn:
         assert "garmin_home" in data[0]
 
     def test_status_json_mode_marks_expired_session_unauthenticated(
-        self, mocker: Any, tmp_path: Path
+        self, garth: MagicMock, tmp_path: Path
     ) -> None:
-        mock_garth = MagicMock()
-        mock_garth.session_connectapi.side_effect = _http_error(401)
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
+        garth.session_connectapi.side_effect = _http_error(401)
         garth_dir = tmp_path / "garth"
         garth_dir.mkdir(mode=0o700)
         runner = CliRunner(mix_stderr=False)
@@ -448,11 +426,9 @@ class TestLoginStatusLoggedIn:
         ],
     )
     def test_status_reports_upstream_failure_instead_of_logged_out(
-        self, mocker: Any, tmp_path: Path, step: str, exc: Exception, code: str
+        self, garth: MagicMock, tmp_path: Path, step: str, exc: Exception, code: str
     ) -> None:
-        mock_garth = MagicMock()
-        getattr(mock_garth, step).side_effect = exc
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
+        getattr(garth, step).side_effect = exc
         garth_dir = tmp_path / "garth"
         garth_dir.mkdir(mode=0o700)
         result = CliRunner(mix_stderr=False).invoke(
@@ -466,12 +442,10 @@ class TestLoginStatusLoggedIn:
 class TestLoginStatusNotLoggedIn:
 
     def test_status_exits_zero_when_no_session(
-        self, mocker: Any, tmp_path: Path
+        self, garth: MagicMock, tmp_path: Path
     ) -> None:
         """login status should exit 0 even when not logged in (informational command)."""
-        mock_garth = MagicMock()
-        mock_garth.resume.side_effect = FileNotFoundError("no session")
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
+        garth.resume.side_effect = FileNotFoundError("no session")
         garth_dir = tmp_path / "no_garth"
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(
@@ -488,11 +462,9 @@ class TestLoginStatusNotLoggedIn:
         )
 
     def test_status_json_mode_data_authenticated_false_when_no_session(
-        self, mocker: Any, tmp_path: Path
+        self, garth: MagicMock, tmp_path: Path
     ) -> None:
-        mock_garth = MagicMock()
-        mock_garth.resume.side_effect = FileNotFoundError("no session")
-        mocker.patch("garmin_cli.commands.login.garth", mock_garth)
+        garth.resume.side_effect = FileNotFoundError("no session")
         garth_dir = tmp_path / "no_garth"
         runner = CliRunner(mix_stderr=False)
         result = runner.invoke(

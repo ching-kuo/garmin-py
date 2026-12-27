@@ -6,9 +6,9 @@ from datetime import date
 
 import pytest
 
-from garmin_cli.serializers import serialize_activity_hr_zones
+from garmin_cli.serializers import serialize_activity_hr_zones, serialize_zones
 from garmin_cli.services.reconciliation import reconcile_plan
-from garmin_cli.services.reconciliation_targets import compare_activity_targets, required_stream_metrics
+from garmin_cli.services.reconciliation_targets import compare_activity_targets, power_zone_sport, required_stream_metrics
 
 
 def _reconcile(calendar: list[dict], activities: list[dict], today: date | None = None) -> dict:
@@ -404,14 +404,7 @@ def test_targets_report_stream_budget_exhaustion_and_unsupported_sports() -> Non
     assert unsupported["reason"] == "unsupported_sport"
 
 
-def _cycling_power_zones() -> list[dict]:
-    from garmin_cli.serializers import serialize_zones
-
-    floors = {"sport": "CYCLING", **{f"zone{n}Floor": f for n, f in enumerate((0.0, 130.0, 176.0, 211.0, 246.0, 281.0, 351.0), 1)}}
-    return [row for row in serialize_zones({"power": [floors]}) if row["kind"] == "power"]
-
-
-def test_power_zone_target_resolves_to_watts_from_the_zone_table() -> None:
+def test_power_zone_target_resolves_to_watts_from_the_zone_table(sample_zone_tables_raw: dict) -> None:
     workout = _target_workout(
         [_step("interval", {"type": "power.zone", "zone": 3}), _step("interval", {"type": "power.zone", "zone": 3}),
          _step("interval", {"type": "power.zone", "zone": 7})],
@@ -424,7 +417,8 @@ def test_power_zone_target_resolves_to_watts_from_the_zone_table() -> None:
     ]
 
     result = compare_activity_targets(
-        sport="road_biking", workout=workout, laps=laps, hr_zones=[], samples=[], power_zones=_cycling_power_zones(),
+        sport="road_biking", workout=workout, laps=laps, hr_zones=[], samples=[],
+        power_zones=serialize_zones({"power": sample_zone_tables_raw["power"][:1]}),
     )
 
     by_zone = {target["prescribed_band"]["zone"]: target for target in result["targets"]}
@@ -484,8 +478,6 @@ def test_custom_range_endpoints_are_inclusive() -> None:
 
 
 def test_all_zero_power_table_reports_missing_boundaries() -> None:
-    from garmin_cli.serializers import serialize_zones
-
     zero_table = serialize_zones({"power": [{"sport": "CYCLING", **{f"zone{n}Floor": 0.0 for n in range(1, 8)}}]})
     workout = _target_workout([_step("interval", {"type": "power.zone", "zone": 1})], sport="cycling")
     laps = [{"lap_index": 1, "duration_min": 1.0, "avg_power_w": 100}]
@@ -498,8 +490,6 @@ def test_all_zero_power_table_reports_missing_boundaries() -> None:
 
 
 def test_power_zone_bounds_ignore_heart_rate_rows(sample_zone_tables_raw: dict) -> None:
-    from garmin_cli.serializers import serialize_zones
-
     # A cycling HR table passes the sport filter, and its rows come first.
     cycling_hr = {**sample_zone_tables_raw["heart_rate"][0], "sport": "CYCLING"}
     rows = serialize_zones({**sample_zone_tables_raw, "heart_rate": [cycling_hr]})
@@ -513,8 +503,6 @@ def test_power_zone_bounds_ignore_heart_rate_rows(sample_zone_tables_raw: dict) 
 
 
 def test_running_power_zone_five_is_open_ended_and_six_is_missing(sample_zone_tables_raw: dict) -> None:
-    from garmin_cli.serializers import serialize_zones
-
     running = serialize_zones({"power": [sample_zone_tables_raw["power"][1]]})
     workout = _target_workout(
         [_step("interval", {"type": "power.zone", "zone": 5}), _step("interval", {"type": "power.zone", "zone": 6})],
@@ -532,9 +520,6 @@ def test_running_power_zone_five_is_open_ended_and_six_is_missing(sample_zone_ta
 
 
 def test_power_zone_target_on_a_different_sport_activity_is_insufficient(sample_zone_tables_raw: dict) -> None:
-    from garmin_cli.serializers import serialize_zones
-    from garmin_cli.services.reconciliation_targets import power_zone_sport
-
     workout = _target_workout([_step("interval", {"type": "power.zone", "zone": 3})], sport="running")
     laps = [{"lap_index": 1, "duration_min": 1.0, "avg_power_w": 300}]
 
@@ -550,8 +535,6 @@ def test_power_zone_target_on_a_different_sport_activity_is_insufficient(sample_
 
 
 def test_power_zones_come_from_the_workout_sport_table(sample_zone_tables_raw: dict) -> None:
-    from garmin_cli.serializers import serialize_zones
-
     both = serialize_zones({"power": sample_zone_tables_raw["power"]})  # cycling rows first
     workout = _target_workout([_step("interval", {"type": "power.zone", "zone": 3})])
 
@@ -563,8 +546,6 @@ def test_power_zones_come_from_the_workout_sport_table(sample_zone_tables_raw: d
 
 
 def test_unsupported_workout_sport_and_mismatch_reasons_match_interval_mapping(sample_zone_tables_raw: dict) -> None:
-    from garmin_cli.serializers import serialize_zones
-
     zones = serialize_zones({"power": sample_zone_tables_raw["power"]})
     laps = [{"lap_index": 1, "duration_min": 1.0, "avg_power_w": 300}]
     for workout_sport, reason in (("other", "power_zone_sport_unsupported"), ("cycling", "power_zone_sport_mismatch")):
@@ -588,7 +569,7 @@ def test_same_band_on_timed_and_distance_steps_is_scored_separately() -> None:
         sport="road_biking", workout=workout, laps=[], hr_zones=[], samples=[{"directPower": 220}],
     )
 
-    assert sorted(target_row.get("time_in_band_pct", -1) for target_row in result["targets"]) == [100.0, 100.0]
+    assert [target.get("time_in_band_pct") for target in result["targets"]] == [100.0, 100.0]
 
 
 def test_unscored_stream_result_has_no_scope() -> None:
@@ -599,11 +580,12 @@ def test_unscored_stream_result_has_no_scope() -> None:
     assert "scope" not in result["targets"][0]
 
 
-def test_stream_is_requested_only_for_resolvable_power_zones() -> None:
+def test_stream_is_requested_only_for_resolvable_power_zones(sample_zone_tables_raw: dict) -> None:
+    cycling = serialize_zones({"power": sample_zone_tables_raw["power"][:1]})
     workout = _target_workout([_step("interval", {"type": "power.zone", "zone": 3})], sport="cycling")
 
     assert required_stream_metrics(workout, []) == ()
-    assert required_stream_metrics(workout, [], _cycling_power_zones()) == ("directPower",)
+    assert required_stream_metrics(workout, [], cycling) == ("directPower",)
 
 
 def test_warmup_lap_hr_does_not_suppress_interval_stream() -> None:

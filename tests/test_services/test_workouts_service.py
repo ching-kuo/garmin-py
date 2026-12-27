@@ -97,7 +97,7 @@ def test_failed_recovery_read_still_reports_the_accepted_write(mocker: Any) -> N
     assert result == {"action": "scheduled", "workout_id": 12345, "workout_schedule_id": None, "date": "2026-04-01"}
 
 
-def _send_target(mocker: Any, devices: list[dict[str, Any]], sport: str = "running") -> None:
+def _send_target(mocker: Any, devices: list[dict[str, Any]], sport: str) -> None:
     mocker.patch("garmin_cli.services.workouts.get_workout", return_value=workout(sport))
     mocker.patch("garmin_cli.services.workouts.get_devices", return_value=devices)
 

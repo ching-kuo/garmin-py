@@ -4,7 +4,6 @@ from __future__ import annotations
 import os
 import stat
 import threading
-import types
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,7 +30,6 @@ class _FakeResponse:
 class _FakeClient:
     def __init__(self) -> None:
         self.dump_calls: list[str] = []
-        self.put_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
         self.run_request_kwargs: list[dict[str, Any]] = []
 
     def _run_request(self, method: str, path: str, **kwargs: Any) -> _FakeResponse:
@@ -53,10 +51,6 @@ class _FakeClient:
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "garmin_tokens.json").write_text('{"di_token":"abc"}')
 
-    def put(self, *args: Any, **kwargs: Any) -> _FakeResponse:
-        self.put_calls.append((args, kwargs))
-        return _FakeResponse(204, {})
-
     def dumps(self) -> str:
         return '{"di_token":"abc"}' + " " * 600  # >512 chars: treated as token data, not a path
 
@@ -74,9 +68,6 @@ class _FakeGarmin:
         retry_attempts: int = 3,
     ) -> None:
         self.retry_attempts = retry_attempts
-        self.email = email
-        self.password = password
-        self.prompt_mfa = prompt_mfa
         self.return_on_mfa = return_on_mfa
         self.client = _FakeClient()
         self.login_calls: list[str | None] = []
@@ -104,14 +95,20 @@ def _reset_backend_state(monkeypatch: pytest.MonkeyPatch) -> None:
     _FakeGarmin.mfa_required = False
 
 
+@pytest.fixture
+def garth_home(tmp_path: Path) -> Path:
+    home = tmp_path / "garth"
+    home.mkdir(mode=0o700)
+    return home
+
+
 class TestResume:
     def test_resume_uses_explicit_garth_home_instead_of_garmintokens(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
+        garth_home: Path,
     ) -> None:
-        garth_home = tmp_path / "garth"
-        garth_home.mkdir(mode=0o700)
         (garth_home / "garmin_tokens.json").write_text('{"di_token":"abc"}')
         monkeypatch.setenv("GARMINTOKENS", str(tmp_path / "ignored.json"))
         monkeypatch.setattr(backend, "Garmin", _FakeGarmin)
@@ -147,10 +144,8 @@ class TestResume:
 
     @pytest.mark.parametrize("read_only", [True, False])
     def test_resume_refuses_symlinked_token_file(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, read_only: bool
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, garth_home: Path, read_only: bool
     ) -> None:
-        garth_home = tmp_path / "garth"
-        garth_home.mkdir(mode=0o700)
         (tmp_path / "real.json").write_text('{"di_token":"abc"}')
         (garth_home / "garmin_tokens.json").symlink_to(tmp_path / "real.json")
         monkeypatch.setattr(backend, "Garmin", _FakeGarmin)
@@ -165,9 +160,8 @@ class TestLogin:
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
+        garth_home: Path,
     ) -> None:
-        garth_home = tmp_path / "garth"
-        garth_home.mkdir(mode=0o700)
         monkeypatch.setenv("GARMINTOKENS", str(tmp_path / "ignored.json"))
         monkeypatch.setattr(backend, "Garmin", _FakeGarmin)
 
@@ -180,10 +174,8 @@ class TestLogin:
         assert backend._backend is None  # published only by save()
 
     def test_login_returns_pending_mfa_when_challenged(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, garth_home: Path
     ) -> None:
-        garth_home = tmp_path / "garth"
-        garth_home.mkdir(mode=0o700)
         monkeypatch.setattr(backend, "Garmin", _FakeGarmin)
         _FakeGarmin.mfa_required = True
 
@@ -197,10 +189,8 @@ class TestLogin:
         assert backend._backend is None  # not activated until MFA completes
 
     def test_login_without_mfa_challenge_returns_client_and_reloads_profile(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, garth_home: Path
     ) -> None:
-        garth_home = tmp_path / "garth"
-        garth_home.mkdir(mode=0o700)
         monkeypatch.setattr(backend, "Garmin", _FakeGarmin)
 
         result = backend.login(
@@ -215,10 +205,8 @@ class TestLogin:
         assert instance.login_calls[1] is not None
 
     def test_resume_mfa_login_returns_client_for_save(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, garth_home: Path
     ) -> None:
-        garth_home = tmp_path / "garth"
-        garth_home.mkdir(mode=0o700)
         monkeypatch.setattr(backend, "Garmin", _FakeGarmin)
         _FakeGarmin.mfa_required = True
 
@@ -233,9 +221,7 @@ class TestLogin:
         assert client is instance
         assert backend._backend is None  # published only by save()
 
-    def test_resume_rejects_legacy_tokens_without_new_tokenstore(self, tmp_path: Path) -> None:
-        garth_home = tmp_path / "garth"
-        garth_home.mkdir(mode=0o700)
+    def test_resume_rejects_legacy_tokens_without_new_tokenstore(self, garth_home: Path) -> None:
         (garth_home / "oauth1_token.json").write_text("{}")
         (garth_home / "oauth2_token.json").write_text("{}")
 
@@ -270,9 +256,7 @@ class TestSave:
         assert fresh.client.dump_calls and not stale.client.dump_calls
         assert backend._backend is fresh  # published after saving
 
-    def test_save_refuses_dangling_token_symlink(self, tmp_path: Path) -> None:
-        garth_home = tmp_path / "garth"
-        garth_home.mkdir(mode=0o700)
+    def test_save_refuses_dangling_token_symlink(self, tmp_path: Path, garth_home: Path) -> None:
         (garth_home / "garmin_tokens.json").symlink_to(tmp_path / "missing.json")
         fake = SimpleNamespace(client=_FakeClient())
 
@@ -383,12 +367,10 @@ class TestApplyTimeout:
     def test_login_and_resume_call_apply_timeout(
         self,
         monkeypatch: pytest.MonkeyPatch,
-        tmp_path: Path,
+        garth_home: Path,
         connect: Any,
         saved_session: bool,
     ) -> None:
-        garth_home = tmp_path / "garth"
-        garth_home.mkdir(mode=0o700)
         if saved_session:
             (garth_home / "garmin_tokens.json").write_text('{"di_token":"abc"}')
         monkeypatch.setattr(backend, "Garmin", _FakeGarmin)
@@ -433,10 +415,7 @@ class TestApplyTimeout:
 
 class TestBackendLock:
 
-    def test_set_backend_is_thread_safe(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(backend, "_backend", None)
-        monkeypatch.setattr(backend, "_garth_home", None)
-
+    def test_set_backend_is_thread_safe(self) -> None:
         n_threads = 20
         barrier = threading.Barrier(n_threads)
         errors: list[Exception] = []
@@ -489,10 +468,7 @@ class TestBackendLock:
         assert not errors
         assert backend._backend is fake
 
-    def test_require_backend_raises_when_none(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(backend, "_backend", None)
+    def test_require_backend_raises_when_none(self) -> None:
         with pytest.raises(RuntimeError, match="not authenticated"):
             backend._require_backend()
 
@@ -503,12 +479,7 @@ class TestBackendLock:
         monkeypatch.setattr(backend, "_backend", fake)
         assert backend._require_backend() is fake
 
-    def test_set_backend_updates_both_globals(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setattr(backend, "_backend", None)
-        monkeypatch.setattr(backend, "_garth_home", None)
-
+    def test_set_backend_updates_both_globals(self) -> None:
         fake = SimpleNamespace(client=_FakeClient())
         backend._set_backend(fake, garth_home="/tmp/test_home")  # type: ignore[arg-type]
 
@@ -576,20 +547,7 @@ class TestSerializeRefresh:
 
     class _RefreshInner:
         def __init__(self) -> None:
-            self._generation = 0
-            self.generation_reads: list[str] = []
             self.refresh_calls = 0
-            self.entered = threading.Event()
-            self.release = threading.Event()
-
-        @property
-        def _garmin_cli_refresh_generation(self) -> int:
-            self.generation_reads.append(threading.current_thread().name)
-            return self._generation
-
-        @_garmin_cli_refresh_generation.setter
-        def _garmin_cli_refresh_generation(self, value: int) -> None:
-            self._generation = value
 
         def get_api_headers(self) -> dict[str, str]:
             return {}
@@ -599,8 +557,6 @@ class TestSerializeRefresh:
 
         def _refresh_session(self) -> None:
             self.refresh_calls += 1
-            self.entered.set()
-            assert self.release.wait(timeout=10)
 
     class _UpstreamInner:
         """Mimics garminconnect 0.3.20: a 401 refreshes under ``_token_lock``."""
@@ -679,21 +635,19 @@ class TestSerializeRefresh:
 
     def test_sequential_refreshes_both_run(self) -> None:
         inner = self._RefreshInner()
-        inner.release.set()
         backend._serialize_refresh(SimpleNamespace(client=inner))
 
         inner._refresh_session()
         assert inner.refresh_calls == 1
         inner._refresh_session()
         assert inner.refresh_calls == 2
-        assert inner._generation == 2
+        assert inner._garmin_cli_refresh_generation == 2
 
 
 class TestProfileToday:
     """``profile_today`` follows the Garmin profile timezone, best effort."""
 
-    def test_none_without_an_active_session(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(backend, "_backend", None)
+    def test_none_without_an_active_session(self) -> None:
         assert backend.profile_today() is None
 
     @pytest.mark.parametrize(
@@ -735,10 +689,8 @@ class TestSingleRetryLayer:
     """``_retry_loop`` is the only retry layer: upstream retries are disabled."""
 
     def test_login_and_resume_clients_disable_upstream_retries(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, garth_home: Path
     ) -> None:
-        garth_home = tmp_path / "garth"
-        garth_home.mkdir(mode=0o700)
         (garth_home / "garmin_tokens.json").write_text('{"di_token":"abc"}')
         monkeypatch.setattr(backend, "Garmin", _FakeGarmin)
 
@@ -748,15 +700,13 @@ class TestSingleRetryLayer:
         assert [g.retry_attempts for g in _FakeGarmin.instances] == [0, 0]
 
     def test_failing_503_read_makes_one_attempt_per_retry_slot(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, garth_home: Path
     ) -> None:
         import garminconnect
         from garminconnect.client import Client
 
         from garmin_cli.endpoints._base import _make_request
 
-        garth_home = tmp_path / "garth"
-        garth_home.mkdir(mode=0o700)
         (garth_home / "garmin_tokens.json").write_text('{"di_token":"abc"}')
         monkeypatch.setattr(garminconnect.Garmin, "login", lambda self, tokenstore=None: None)
         monkeypatch.setattr(Client, "get_api_headers", lambda self: {})
@@ -785,7 +735,7 @@ class TestRefreshFailureSurfacing:
         ],
     )
     def test_401_after_failed_refresh_is_classified_by_the_refresh(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, refresh: Any, kind: str
+        self, monkeypatch: pytest.MonkeyPatch, garth_home: Path, refresh: Any, kind: str
     ) -> None:
         import garminconnect
         from garminconnect.client import Client
@@ -797,8 +747,6 @@ class TestRefreshFailureSurfacing:
                 raise refresh
             return refresh
 
-        garth_home = tmp_path / "garth"
-        garth_home.mkdir(mode=0o700)
         (garth_home / "garmin_tokens.json").write_text('{"di_token":"abc"}')
         monkeypatch.setattr(garminconnect.Garmin, "login", lambda self, tokenstore=None: None)
         monkeypatch.setattr(Client, "get_api_headers", lambda self: {})

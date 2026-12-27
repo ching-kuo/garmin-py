@@ -19,14 +19,10 @@ def _minimal_workout() -> dict:
     }
 
 
-def _errors(data: dict, partial: bool = False) -> list:
-    return validate_workout_input(data, partial=partial)
-
-
 class TestValidateWorkoutInput:
 
     def test_valid_minimal_workout_no_errors(self) -> None:
-        errors = _errors(_minimal_workout())
+        errors = validate_workout_input(_minimal_workout())
         assert errors == []
 
     @pytest.mark.parametrize(
@@ -36,7 +32,7 @@ class TestValidateWorkoutInput:
     def test_missing_top_level_field_returns_error(self, field: str, message: str) -> None:
         data = _minimal_workout()
         del data[field]
-        errors = _errors(data)
+        errors = validate_workout_input(data)
         assert any(message in error for error in errors), errors
 
     @pytest.mark.parametrize(
@@ -51,7 +47,7 @@ class TestValidateWorkoutInput:
         ],
     )
     def test_invalid_top_level_field_returns_error(self, field: str, value: object, message: str) -> None:
-        errors = _errors({**_minimal_workout(), field: value})
+        errors = validate_workout_input({**_minimal_workout(), field: value})
         assert any(message in error for error in errors), errors
 
     @pytest.mark.parametrize(
@@ -67,7 +63,7 @@ class TestValidateWorkoutInput:
     )
     def test_valid_all_sports(self, sport: str) -> None:
         data = {**_minimal_workout(), "sport": sport}
-        errors = _errors(data)
+        errors = validate_workout_input(data)
         assert errors == [], f"Expected no errors for sport={sport!r}, got: {errors}"
 
     @pytest.mark.parametrize(
@@ -81,7 +77,7 @@ class TestValidateWorkoutInput:
     @pytest.mark.parametrize("partial", [False, True])
     def test_sports_garmin_cannot_store_are_rejected(self, sport: str, stored_as: str, use: str, partial: bool) -> None:
         data = {"sport": sport} if partial else {**_minimal_workout(), "sport": sport}
-        (error,) = _errors(data, partial=partial)
+        (error,) = validate_workout_input(data, partial=partial)
         assert sport in error
         assert f"stores it as {stored_as}" in error
         assert f"use '{use}'" in error
@@ -101,7 +97,7 @@ class TestValidateWorkoutInput:
     def test_valid_step_types(self, step_type: str) -> None:
         step = {"type": step_type, "duration": {"type": "time", "value": 60}}
         data = {**_minimal_workout(), "steps": [step]}
-        errors = _errors(data)
+        errors = validate_workout_input(data)
         assert errors == [], f"Expected no errors for step_type={step_type!r}, got: {errors}"
 
     @pytest.mark.parametrize("count", [3, 99])
@@ -118,7 +114,7 @@ class TestValidateWorkoutInput:
                 }
             ],
         }
-        errors = _errors(data)
+        errors = validate_workout_input(data)
         assert errors == []
 
     @pytest.mark.parametrize(
@@ -183,7 +179,7 @@ class TestValidateWorkoutInput:
         ],
     )
     def test_invalid_step_returns_error(self, step: dict, message: str) -> None:
-        errors = _errors({**_minimal_workout(), "steps": [step]})
+        errors = validate_workout_input({**_minimal_workout(), "steps": [step]})
         assert any(message in error for error in errors), errors
 
     def test_shared_nested_value_gives_short_messages(self) -> None:
@@ -198,7 +194,7 @@ class TestValidateWorkoutInput:
             {"type": "repeat", "count": value, "steps": [{"type": "interval", "duration": duration}]},
         ]
 
-        lengths = [len(error) for error in _errors({"name": "W", "sport": value, "steps": steps})]
+        lengths = [len(error) for error in validate_workout_input({"name": "W", "sport": value, "steps": steps})]
 
         assert len(lengths) == 5
         assert max(lengths) < 300, lengths
@@ -207,26 +203,26 @@ class TestValidateWorkoutInput:
     def test_partial_mode_allows_missing_field(self, field: str) -> None:
         data = _minimal_workout()
         del data[field]
-        errors = _errors(data, partial=True)
+        errors = validate_workout_input(data, partial=True)
         assert errors == []
 
     def test_partial_mode_still_validates_present_fields(self) -> None:
         data = {**_minimal_workout(), "sport": "invalid_sport"}
-        errors = _errors(data, partial=True)
+        errors = validate_workout_input(data, partial=True)
         assert len(errors) >= 1
 
     def test_returns_multiple_errors(self) -> None:
         data = _minimal_workout()
         del data["name"]
         del data["sport"]
-        errors = _errors(data)
+        errors = validate_workout_input(data)
         assert len(errors) >= 2
 
     @pytest.mark.parametrize("value", [True, False, 0, -1, float("inf"), float("nan"), 10**309])
     def test_duration_requires_positive_finite_non_boolean_number(self, value: object) -> None:
         data = _minimal_workout()
         data["steps"][0]["duration"]["value"] = value
-        assert any("positive finite number" in error for error in _errors(data))
+        assert any("positive finite number" in error for error in validate_workout_input(data))
 
     @pytest.mark.parametrize(
         ("target_type", "zone"),
@@ -235,7 +231,7 @@ class TestValidateWorkoutInput:
     def test_zone_target_bounds_are_enforced(self, target_type: str, zone: object) -> None:
         data = _minimal_workout()
         data["steps"][0]["target"] = {"type": target_type, "zone": zone}
-        assert any("zone" in error and "between" in error for error in _errors(data))
+        assert any("zone" in error and "between" in error for error in validate_workout_input(data))
 
     @pytest.mark.parametrize(
         "target",
@@ -249,7 +245,7 @@ class TestValidateWorkoutInput:
     def test_range_target_bounds_must_be_finite_non_negative_and_ordered(self, target: dict) -> None:
         data = _minimal_workout()
         data["steps"][0]["target"] = target
-        assert _errors(data)
+        assert validate_workout_input(data)
 
     def test_nested_repeat_is_rejected(self) -> None:
         data = {
@@ -264,7 +260,7 @@ class TestValidateWorkoutInput:
                 }],
             }],
         }
-        assert any("nested repeat" in error for error in _errors(data))
+        assert any("nested repeat" in error for error in validate_workout_input(data))
 
     def test_aggregate_workout_limits_are_enforced(self) -> None:
         data = _minimal_workout()
@@ -273,7 +269,7 @@ class TestValidateWorkoutInput:
             "count": 99,
             "steps": [{"type": "interval", "duration": {"type": "time", "value": 1000}}],
         }]
-        assert any("total duration" in error for error in _errors(data))
+        assert any("total duration" in error for error in validate_workout_input(data))
 
 
 def test_live_verified_end_condition_ids() -> None:
@@ -381,12 +377,5 @@ def test_description_is_capped() -> None:
 
 
 def test_description_must_be_a_string_when_supplied() -> None:
-    errors = validate_workout_input(
-        {
-            "name": "Run",
-            "sport": "running",
-            "description": 5,
-            "steps": [{"type": "interval", "duration": {"type": "time", "value": 300}}],
-        }
-    )
+    errors = validate_workout_input({**_minimal_workout(), "description": 5})
     assert any("'description' must be a string" in error for error in errors)

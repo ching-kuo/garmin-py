@@ -32,30 +32,12 @@ class _Recorder:
         ]
 
 
-def _serialize_vo2max(raw: Any) -> list[dict[str, Any]]:
-    if isinstance(raw, list):
-        return [
-            {"date": item["calendarDate"], "vo2max": item["vo2MaxValue"], "sport": item.get("sport")}
-            for item in raw
-        ]
-    return [{"date": raw["calendarDate"], "vo2max": raw["vo2MaxValue"], "sport": raw.get("sport")}]
-
-
-def _select_latest_dated_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    if not rows:
-        return []
-    latest = max(row["date"] for row in rows)
-    return [row for row in rows if row["date"] == latest]
-
-
 @pytest.fixture
 def recorder(mocker: Any) -> _Recorder:
     fake = _Recorder()
     service = "garmin_cli.services.performance"
     mocker.patch(f"{service}.get_vo2max", fake.get_vo2max)
     mocker.patch(f"{service}.get_latest_vo2max", fake.get_latest_vo2max)
-    mocker.patch(f"{service}.serialize_vo2max", _serialize_vo2max)
-    mocker.patch(f"{service}.select_latest_dated_rows", _select_latest_dated_rows)
     return fake
 
 

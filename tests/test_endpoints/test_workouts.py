@@ -19,29 +19,28 @@ from garmin_cli.serializers import serialize_calendar_workout
 from tests.helpers import make_http_error as _http_error
 
 
+@pytest.fixture
+def mock_garth(mocker: Any) -> MagicMock:
+    return mocker.patch("garmin_cli.endpoints.workouts.garth")
+
+
 class TestListWorkouts:
 
-    def test_returns_list(self, mocker: Any, sample_workouts_list_raw: Any) -> None:
-        mock_garth = MagicMock()
+    def test_returns_list(self, mock_garth: MagicMock, sample_workouts_list_raw: Any) -> None:
         mock_garth.list_workouts.return_value = deepcopy(sample_workouts_list_raw)
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
         result = list_workouts(limit=20)
         assert isinstance(result, list)
         assert result == sample_workouts_list_raw
 
-    def test_empty_result(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
+    def test_empty_result(self, mock_garth: MagicMock) -> None:
         mock_garth.list_workouts.return_value = []
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
         result = list_workouts(limit=20)
         assert result == []
 
-    def test_http_500_raises_server_error_code(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
+    def test_http_500_raises_server_error_code(self, mocker: Any, mock_garth: MagicMock) -> None:
         mock_garth.list_workouts.side_effect = [_http_error(500)] * 4
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
         mocker.patch("time.sleep")
 
         with pytest.raises(GarminCliError) as exc_info:
@@ -51,27 +50,21 @@ class TestListWorkouts:
 
 class TestGetWorkout:
 
-    def test_returns_workout_data(self, mocker: Any, sample_workout_raw: Any) -> None:
-        mock_garth = MagicMock()
+    def test_returns_workout_data(self, mock_garth: MagicMock, sample_workout_raw: Any) -> None:
         mock_garth.get_workout.return_value = deepcopy(sample_workout_raw)
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
         result = get_workout(987654)
         assert result == sample_workout_raw
 
-    def test_http_404_raises_not_found_error_code(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
+    def test_http_404_raises_not_found_error_code(self, mock_garth: MagicMock) -> None:
         mock_garth.get_workout.side_effect = _http_error(404)
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
         with pytest.raises(GarminCliError) as exc_info:
             get_workout(99999)
         assert exc_info.value.error_code == "NOT_FOUND"
 
-    def test_string_workout_id(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
+    def test_string_workout_id(self, mock_garth: MagicMock) -> None:
         mock_garth.get_workout.return_value = {}
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
         get_workout("987654")
         mock_garth.get_workout.assert_called_once_with(987654)
@@ -83,11 +76,9 @@ class TestGetWorkout:
     [("list_workouts", lambda: list_workouts(limit=20)), ("get_workout", lambda: get_workout(1))],
 )
 def test_workout_reads_map_auth_rejections_to_auth_failed(
-    mocker: Any, status: int, method: str, call: Any
+    mock_garth: MagicMock, status: int, method: str, call: Any
 ) -> None:
-    mock_garth = MagicMock()
     getattr(mock_garth, method).side_effect = _http_error(status)
-    mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
     with pytest.raises(GarminCliError) as exc_info:
         call()
@@ -97,8 +88,7 @@ def test_workout_reads_map_auth_rejections_to_auth_failed(
 
 class TestGetCalendarRange:
 
-    def test_filters_items_outside_requested_date_range(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
+    def test_filters_items_outside_requested_date_range(self, mock_garth: MagicMock) -> None:
         mock_garth.connectapi.return_value = {
             "calendarItems": [
                 {"date": "2026-03-10", "title": "Before"},
@@ -106,35 +96,28 @@ class TestGetCalendarRange:
                 {"date": "2026-03-15", "title": "After"},
             ]
         }
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
         result = get_calendar_range(date(2026, 3, 11), date(2026, 3, 12))
         assert result == [{"date": "2026-03-11", "title": "Inside"}]
 
     @pytest.mark.parametrize("end", [date(2026, 3, 17), date(2026, 3, 11)], ids=["week", "single-day"])
-    def test_empty_calendar_returns_empty_list(self, mocker: Any, end: date) -> None:
-        mock_garth = MagicMock()
+    def test_empty_calendar_returns_empty_list(self, mock_garth: MagicMock, end: date) -> None:
         mock_garth.connectapi.return_value = {"calendarItems": []}
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
         result = get_calendar_range(date(2026, 3, 11), end)
         assert isinstance(result, list)  # a UserList would equal [] too
         assert result == []
 
-    def test_http_429_raises_rate_limited_code(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
+    def test_http_429_raises_rate_limited_code(self, mocker: Any, mock_garth: MagicMock) -> None:
         mock_garth.connectapi.side_effect = [_http_error(429)] * 4
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
         mocker.patch("time.sleep")
 
         with pytest.raises(GarminCliError) as exc_info:
             get_calendar_range(date(2026, 3, 11), date(2026, 3, 17))
         assert exc_info.value.error_code == "RATE_LIMITED"
 
-    def test_uses_verified_weekly_calendar_endpoint(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
+    def test_uses_verified_weekly_calendar_endpoint(self, mock_garth: MagicMock) -> None:
         mock_garth.connectapi.return_value = {"calendarItems": []}
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
         get_calendar_range(date(2026, 3, 11), date(2026, 3, 17))
         call_str = str(mock_garth.connectapi.call_args_list[0])
@@ -210,11 +193,9 @@ class TestCalendarWeekWalk:
 
         assert [item["id"] for item in result] == [2, 3, 4]
 
-    def test_pages_are_deduplicated_across_overlapping_requests(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
+    def test_pages_are_deduplicated_across_overlapping_requests(self, mock_garth: MagicMock) -> None:
         page = {"calendarItems": [{"id": 2, "itemType": "workout", "date": "2026-11-19", "workoutId": 7}]}
         mock_garth.connectapi.side_effect = lambda path, **kwargs: [] if "ByPeriod" in path else page
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
         # Without page bounds the walk steps to end's own page and rereads the same item.
         result = get_calendar_range(date(2026, 11, 18), date(2026, 11, 24))
@@ -253,10 +234,8 @@ class TestCalendarWeekWalk:
         # 21 days: at most ceil(21 / 7) + 1 page reads, plus the by-period lookup.
         assert mock_garth.connectapi.call_count <= 4 + 1
 
-    def test_null_calendar_items_and_date_max_are_safe(self, mocker: Any) -> None:
-        mock_garth = MagicMock()
+    def test_null_calendar_items_and_date_max_are_safe(self, mock_garth: MagicMock) -> None:
         mock_garth.connectapi.side_effect = lambda path, **kwargs: [] if "ByPeriod" in path else {"calendarItems": None}
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
         assert get_calendar_range(date.max - timedelta(days=2), date.max) == []
 
@@ -312,10 +291,8 @@ class TestCalendarWeekWalk:
             ({"calendarItems": []}, "oops"),
         ],
     )
-    def test_strict_read_rejects_unusable_responses(self, mocker: Any, page: Any, by_period: Any) -> None:
-        mock_garth = MagicMock()
+    def test_strict_read_rejects_unusable_responses(self, mock_garth: MagicMock, page: Any, by_period: Any) -> None:
         mock_garth.connectapi.side_effect = lambda path, **kwargs: by_period if "ByPeriod" in path else page
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
         with pytest.raises(GarminCliError):
             get_calendar_range(date(2026, 11, 18), date(2026, 11, 18), strict=True)
@@ -326,11 +303,11 @@ class TestCalendarWeekWalk:
         ("page", "by_period"),
         [({}, []), (None, []), ({"calendarItems": []}, {}), ({"calendarItems": []}, None)],
     )
-    def test_strict_read_takes_no_content_as_an_empty_period(self, mocker: Any, page: Any, by_period: Any) -> None:
+    def test_strict_read_takes_no_content_as_an_empty_period(
+        self, mock_garth: MagicMock, page: Any, by_period: Any
+    ) -> None:
         # garminconnect turns an HTTP 204 into {} (or the request helper into None).
-        mock_garth = MagicMock()
         mock_garth.connectapi.side_effect = lambda path, **kwargs: by_period if "ByPeriod" in path else page
-        mocker.patch("garmin_cli.endpoints.workouts.garth", mock_garth)
 
         assert get_calendar_range(date(2026, 11, 18), date(2026, 11, 18), strict=True) == []
 

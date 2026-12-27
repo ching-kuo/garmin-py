@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
 
 import pytest
 from click.testing import CliRunner
@@ -115,36 +114,13 @@ def test_mcp_workout_calendar_and_health_families_replay_offline(
         "health_steps",
         {"start_date": "2026-07-01", "end_date": "2026-07-03"},
     )
-    body_battery = _call(
-        server,
-        "health_body_battery",
-        {"start_date": "2026-07-01", "end_date": "2026-07-01"},
-    )
-    hrv = _call(
-        server,
-        "health_hrv",
-        {"start_date": "2026-07-01", "end_date": "2026-07-01"},
-    )
-    weight = _call(
-        server,
-        "health_weight",
-        {"start_date": "2026-07-01", "end_date": "2026-07-01"},
-    )
-    stress = _call(
-        server,
-        "health_stress",
-        {"start_date": "2026-07-01", "end_date": "2026-07-01"},
-    )
-    spo2 = _call(
-        server,
-        "health_spo2",
-        {"start_date": "2026-07-01", "end_date": "2026-07-01"},
-    )
-    readiness = _call(
-        server,
-        "health_readiness",
-        {"start_date": "2026-07-01", "end_date": "2026-07-01"},
-    )
+    day = {"start_date": "2026-07-01", "end_date": "2026-07-01"}
+    body_battery = _call(server, "health_body_battery", day)
+    hrv = _call(server, "health_hrv", day)
+    weight = _call(server, "health_weight", day)
+    stress = _call(server, "health_stress", day)
+    spo2 = _call(server, "health_spo2", day)
+    readiness = _call(server, "health_readiness", day)
     status = _call(server, "health_training_status", {"date": "2026-07-01"})
 
     assert workouts["rows"][0]["sport"] == "running"

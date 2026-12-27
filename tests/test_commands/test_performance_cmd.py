@@ -10,6 +10,7 @@ import pytest
 from click.testing import CliRunner
 
 from garmin_cli.cli import cli
+from garmin_cli.exceptions import GarminCliError
 
 
 class TestPerformancePersonalRecordsCommand:
@@ -92,8 +93,6 @@ def test_single_call_command_json_envelope(
 @pytest.mark.parametrize("command", ["thresholds", "vo2max", "zones", "race-predictions"])
 @pytest.mark.parametrize("json_mode", [False, True], ids=("table", "json"))
 def test_single_call_command_auth_failure(mocker: Any, command: str, json_mode: bool) -> None:
-    from garmin_cli.exceptions import GarminCliError
-
     mocker.patch(
         "garmin_cli.commands.performance.ensure_authenticated",
         side_effect=GarminCliError(error="No creds", error_code="AUTH_MISSING"),
@@ -129,8 +128,6 @@ def test_race_predictions_table_output_not_json(mocker: Any) -> None:
 
 @pytest.mark.parametrize("json_mode", [False, True], ids=("table", "json"))
 def test_thresholds_server_error(mocker: Any, json_mode: bool) -> None:
-    from garmin_cli.exceptions import GarminCliError
-
     mocker.patch("garmin_cli.commands.performance.ensure_authenticated")
     mocker.patch(
         "garmin_cli.commands.performance.get_all_thresholds",
