@@ -165,7 +165,7 @@ class TestMcpWorkoutCreate:
                 }
             ],
         }
-        with pytest.raises(ToolError, match=r"workout\.steps\.0\.type(.|\n)*warmupp"):
+        with pytest.raises(ToolError, match=r"workout\.steps\.0\.type(.|\n)*Input should be 'warmup'"):
             _call(server, "workout_create", {"workout": bad})
         create.assert_not_called()
 
