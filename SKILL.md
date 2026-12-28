@@ -244,7 +244,7 @@ garmin-cli --json activity set-type 12345678901 cycling
 | `not_applicable_to_sport` | The metric doesn't apply to this sport (e.g. SWOLF on a bike ride) | Skip this metric for cross-sport rollups |
 | `absent_in_response` | The metric applies to this sport but isn't in the payload (typically: missing FTP/LTHR profile, hardware that doesn't track it, or recent firmware change) | Mention the gap; do not infer a value |
 
-Multisport parents (triathlon, duathlon) union per-child manifests with `leg_index` (0-based) attached to each entry.
+Multisport parents (triathlon, duathlon) union per-child manifests with `leg_index` (0-based) attached to each entry. `activity_laps`, `activity_hr_zones`, and `activity_metrics_describe` do not carry the manifest; use `activity_get(detail=true)` for sport-applicability checks.
 
 ### Workouts
 
@@ -708,8 +708,6 @@ Because the section set is fixed, a report can never silently drop a metric: an 
 `date_range` reports the anchor day (or the 7-day window for `weekly`). The `evening` `planned_tomorrow` section deliberately holds the day *after* the anchor and so falls outside `date_range` — it is a forward-looking section, not part of the reported window.
 
 Latency note: `weekly` (and the `endurance-score`/`hill-score` reads generally) fan out one upstream request per day; snapshot sections and per-day requests run on bounded thread pools (`GARMIN_CLI_FETCH_CONCURRENCY`, default `4`), so a weekly snapshot takes a few seconds. `GARMIN_CLI_DAILY_CALL_DELAY` (seconds, default `0.5`) still throttles how fast per-day requests are submitted — tune it down if your MCP client times out, up (or set concurrency to `1`) to be gentler on Garmin's rate limits.
-
-`activity_get(detail=true)` may carry an `unavailable[]` array (omitted when empty) annotating registry-known metrics with `not_applicable_to_sport` (the metric isn't meaningful for the sport) or `absent_in_response` (the metric applies but the upstream payload didn't include it). Multisport parents union per-child manifests with a 0-based `leg_index` attached. `activity_laps`, `activity_hr_zones`, and `activity_metrics_describe` do not carry the manifest; use `activity_get(detail=true)` for sport-applicability checks.
 
 There is no separate swim-lengths tool: `activity_laps` returns pool lengths for `lap_swimming`.
 

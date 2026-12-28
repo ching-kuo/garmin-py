@@ -8,6 +8,7 @@ import subprocess
 import zipfile
 import tomllib
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -118,6 +119,14 @@ class TestLauncher:
     def test_launcher_parses_on_python_3_8(self) -> None:
         # macOS /usr/bin/python3 must get far enough to re-exec a newer Python.
         ast.parse(_LAUNCHER.read_text(), feature_version=(3, 8))
+
+    @pytest.mark.parametrize(
+        ("os_name", "expected"),
+        [("posix", Path("env/bin/garmin-cli")), ("nt", Path("env/Scripts/garmin-cli.exe"))],
+    )
+    def test_venv_script_layout(self, monkeypatch: pytest.MonkeyPatch, os_name: str, expected: Path) -> None:
+        monkeypatch.setattr(launcher, "os", SimpleNamespace(name=os_name))
+        assert launcher._venv_script(Path("env"), "garmin-cli") == str(expected)
 
     @staticmethod
     def _executables(monkeypatch: pytest.MonkeyPatch, paths: set[str]) -> None:

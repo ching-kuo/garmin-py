@@ -4,11 +4,11 @@ from __future__ import annotations
 import math
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from datetime import date, timedelta
-from typing import Any, Callable
+from typing import Any
 
 from garmin_cli._env import _env_float
 from garmin_cli.exceptions import (

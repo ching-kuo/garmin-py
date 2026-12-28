@@ -5,7 +5,7 @@ interpreter. The manifest's ``compatibility.runtimes.python`` stays ">=3.8",
 the oldest Python main.py can start on to switch to a newer one, because
 Claude Desktop checks it against ``python3`` on PATH.
 
-Usage: python scripts/build_mcpb.py [--out DIR]
+Usage: python scripts/build_mcpb.py
 """
 from __future__ import annotations
 
@@ -94,14 +94,10 @@ def build(out_dir: Path) -> Path:
     return bundle_path
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=REPO_ROOT / "dist")
-    args = parser.parse_args()
-    bundle_path = build(args.out)
-    print(bundle_path)
-    return 0
+def main() -> None:
+    argparse.ArgumentParser(description=__doc__).parse_args()  # --help, and reject stray arguments
+    print(build(REPO_ROOT / "dist"))
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

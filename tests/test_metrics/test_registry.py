@@ -8,7 +8,6 @@ import pytest
 
 from garmin_cli.metrics.registry import (
     REGISTRY,
-    MetricEntry,
     resolve,
 )
 from garmin_cli.serializers import COLUMNS_ACTIVITY_DETAIL, serialize_activity_detail

@@ -122,7 +122,7 @@ class TestFailureKind:
             try:
                 raise GarminCliError("Rate limited by Garmin API.", "RATE_LIMITED") from _http_error(429)
             except GarminCliError:
-                raise requests.Timeout("read timed out")
+                raise requests.Timeout("read timed out")  # noqa: B904
         except requests.Timeout as exc:
             assert failure_kind(exc) == "unreachable"
 

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
-from typing import Optional
 
 import click
 
@@ -49,11 +48,11 @@ def resolve_click_dates(
 
 
 def resolve_date_range(
-    date_: Optional[date],
-    from_date: Optional[date],
-    to_date: Optional[date],
-    days: Optional[int],
-    ahead: Optional[int],
+    date_: date | None,
+    from_date: date | None,
+    to_date: date | None,
+    days: int | None,
+    ahead: int | None,
     default_days: int = 1,
     max_days: int = _MAX_DAYS,
 ) -> tuple[date, date]:

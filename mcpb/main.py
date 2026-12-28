@@ -36,18 +36,10 @@ def _log(message: str) -> None:
     print(f"[garmin-py bootstrap] {message}", file=sys.stderr, flush=True)
 
 
-def _venv_python(venv_dir: Path) -> Path:
+def _venv_script(venv_dir: Path, name: str) -> str:
     if os.name == "nt":
-        return venv_dir / "Scripts" / "python.exe"
-    return venv_dir / "bin" / "python"
-
-
-def _server_command(venv_dir: Path) -> list[str]:
-    if os.name == "nt":
-        script = venv_dir / "Scripts" / "garmin-cli.exe"
-    else:
-        script = venv_dir / "bin" / "garmin-cli"
-    return [str(script), "mcp-server"]
+        return str(venv_dir / "Scripts" / f"{name}.exe")
+    return str(venv_dir / "bin" / name)
 
 
 def _python_candidates(minimum: tuple[int, ...]) -> list[str]:
@@ -88,7 +80,7 @@ def _python_version(path: str) -> tuple[int, ...] | None:
 
 def _pip_install_command(venv_dir: Path, pinned: bool = True) -> list[str]:
     command = [
-        str(_venv_python(venv_dir)),
+        _venv_script(venv_dir, "python"),
         "-m", "pip", "install", "--quiet", "--isolated", "--disable-pip-version-check",
         "--timeout", "60", "--only-binary=:all:",
     ]
@@ -121,6 +113,7 @@ def _install_if_missing(venv_dir: Path) -> None:
     _log("This needs an internet connection and takes about a minute.")
 
     def fresh_venv() -> None:
+        # rmtree, not EnvBuilder(clear=True): clear empties the target of a symlinked venv dir.
         if venv_dir.exists():
             shutil.rmtree(venv_dir)  # broken half-install from an earlier attempt
         venv.EnvBuilder(with_pip=True).create(str(venv_dir))
@@ -227,7 +220,7 @@ def main() -> int:
             _log(f"Setting up the garmin-py environment failed: {exc}")
             return 1
 
-        command = _server_command(venv_dir)
+        command = [_venv_script(venv_dir, "garmin-cli"), "mcp-server"]
         try:
             if os.name == "nt":
                 # exec is emulated on Windows; a forwarding parent is safer there.

@@ -7,7 +7,7 @@ import json
 import re
 import sys
 from datetime import date
-from typing import Any, Optional
+from typing import Any
 
 import click
 from tabulate import tabulate
@@ -16,7 +16,7 @@ from tabulate import tabulate
 def make_envelope(
     command: str,
     data: list[dict[str, Any]],
-    date_range: Optional[tuple[date, date]] = None,
+    date_range: tuple[date, date] | None = None,
 ) -> dict[str, Any]:
     """Wrap serialized data in the standard success JSON envelope.
 
@@ -94,7 +94,7 @@ def render_output(
     command: str,
     data: list[dict[str, Any]],
     columns: tuple[str, ...],
-    date_range: Optional[tuple[date, date]] = None,
+    date_range: tuple[date, date] | None = None,
 ) -> None:
     """Render data in the requested format (json, csv, or table)."""
     if output_format == "json":

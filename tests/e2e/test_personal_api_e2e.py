@@ -6,10 +6,10 @@ the key's payload omits (KEY_NULL_COLUMNS).
 """
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date, timedelta
-from typing import Any, Callable
+from typing import Any
 
 import pytest
 

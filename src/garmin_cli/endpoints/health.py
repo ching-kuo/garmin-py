@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from garmin_cli import backend as garth
 from garmin_cli.endpoints._base import (

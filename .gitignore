@@ -1,22 +1,9 @@
 # Python
 __pycache__/
 *.py[cod]
-*.pyo
-*.pyd
-.Python
-*.egg
 *.egg-info/
 dist/
 build/
-eggs/
-parts/
-var/
-sdist/
-develop-eggs/
-.installed.cfg
-lib/
-lib64/
-wheels/
 
 # Virtual environments
 .venv/
@@ -29,23 +16,13 @@ env/
 .coverage
 .coverage.*
 htmlcov/
-.tox/
-.nox/
 
 # Type checking
 .mypy_cache/
 .dmypy.json
-dmypy.json
-.pyright/
-
-# Distribution
-*.tar.gz
-*.whl
 
 # macOS
 .DS_Store
-.AppleDouble
-.LSOverride
 
 # IDEs
 .idea/
@@ -70,7 +47,7 @@ docs/plans/
 # Logs
 *.log
 
-# Phase 0 smoke test (local-only, contains personal data)
+# Local-only workout API smoke test (contains personal data)
 scripts/smoke_test_workout_api.py
 scripts/api_samples/
 

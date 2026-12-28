@@ -56,7 +56,7 @@ class _FakeClient:
 
 
 class _FakeGarmin:
-    instances: list["_FakeGarmin"] = []
+    instances: list[_FakeGarmin] = []
     mfa_required: bool = False  # class-level toggle set by MFA tests
 
     def __init__(

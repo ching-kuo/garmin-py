@@ -267,10 +267,7 @@ JSON and CSV output use a stable union schema — every key is present (with `nu
 When `--detail` is set, JSON also carries an `unavailable` array describing which registry-known metrics are not produced for this activity. Each entry has `field`, `reason` (`not_applicable_to_sport` or `absent_in_response`), and `leg_index` (set on multisport child contributions). Table output prints a single counts-only footnote; CSV output stays a flat tabular format and does not carry the manifest.
 
 ```bash
-# Cycling detail
-garmin-cli activity get 12345678 --detail
-
-# Running detail with HR zones
+# Sport-aware detail, then HR zones
 garmin-cli activity get 12345678 --detail
 garmin-cli activity zones 12345678
 

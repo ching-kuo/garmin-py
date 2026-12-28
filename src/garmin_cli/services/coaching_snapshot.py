@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from functools import partial
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from garmin_cli.endpoints.activities import list_activities
 from garmin_cli.endpoints.health import (

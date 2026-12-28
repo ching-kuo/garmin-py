@@ -13,7 +13,8 @@ need a slimmer primitive than ``MetricEntry``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from garmin_cli.metrics.registry import _walk
 

@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=77", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -38,7 +38,6 @@ garmin-cli = "garmin_cli.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["garmin_cli*"]
-exclude = ["tests*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -52,26 +51,12 @@ target-version = "py312"
 line-length = 130
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B"]
+select = ["E", "F", "W", "UP", "B"]
 ignore = [
-    "E501",   # line-too-long: many long docstrings/strings in mcp_server.py and tests; not worth mass-reformatting
-    "I001",   # unsorted-imports: widespread across entire codebase; would require mass import reorg
-    "UP045",  # non-pep604-annotation-optional: Optional[X] style used consistently; not changing
-    "UP035",  # deprecated-import: collections.abc imports; not changing legacy typing imports
-    "UP037",  # quoted-annotation: quoted annotations present; not changing
-    "B904",   # raise-without-from-inside-except: intentional style in this codebase
-]
-
-[tool.ruff.lint.per-file-ignores]
-"src/garmin_cli/mcp_server.py" = [
-    "E402",   # mcp imports appear after WriteOutcome type alias (conditional import pattern)
-]
-"tests/**/*.py" = [
-    "F401",   # unused imports in test files are often for re-export or fixture side-effects
+    "E501",   # line-too-long: many long docstrings/strings in mcp_tools/ and tests; not worth mass-reformatting
 ]
 
 [tool.mypy]
 files = ["src"]
 ignore_missing_imports = true
-follow_imports = "silent"
 disable_error_code = ["import-untyped"]

@@ -6,7 +6,8 @@ It creates, schedules, unschedules, and deletes one temporary workout.
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 import pytest
 
