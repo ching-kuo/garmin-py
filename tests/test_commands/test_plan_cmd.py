@@ -160,6 +160,7 @@ class TestPreview:
 
         mocker.patch("garmin_cli.commands.plan.ensure_authenticated")
         mocker.patch("garmin_cli.endpoints.workouts.garth").connectapi.side_effect = connectapi
+        mocker.patch("time.sleep")
         result = _invoke(["--json", "plan", "preview", _plan_file(tmp_path)])
         assert result.exit_code == 1
         envelope = json.loads(result.stdout)

@@ -3,18 +3,21 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import date, timedelta
 from typing import Any
 
 from garmin_cli import backend as garth
-from garmin_cli.exceptions import GarminCliError
+from garmin_cli.exceptions import GarminCliError, failure_kind
 from garmin_cli.workout_schema import calendar_schedule_id
 from garmin_cli.endpoints._base import (
     _NOT_FOUND_ERRORS,
+    _RETRYABLE_FAILURES,
     _make_request,
     _make_typed_create,
     _make_typed_delete,
     _make_typed_write,
+    _resolve_retry_delays,
     _retry_loop,
     _validate_numeric_id,
 )
@@ -133,8 +136,10 @@ def _get_scheduled_by_period(start: date, end: date, *, strict: bool = False) ->
     The lookup is supplemental: it is tried once on server and network errors,
     and if it fails for any reason other than a rate limit or a missing
     session, the calendar pages stand alone, unless *strict* asks for every
-    failure to be raised. It is never retried: after a wait the pages already
-    read would be older than the lookup, and writes decide on the two together.
+    failure to be raised. A server or network error is not retried here: after
+    a wait the pages already read would be older than the lookup, and writes
+    decide on the two together. :func:`get_calendar_range_counted` repeats a
+    strict read as a whole, once, instead.
     """
     try:
         result = _retry_loop(
@@ -176,16 +181,8 @@ def _in_range(item: Any, start: date, end: date) -> bool:
         return False
 
 
-def get_calendar_range(start: date, end: date, *, strict: bool = False) -> list:
-    """Calendar items in [start, end]; see :func:`get_calendar_range_counted`."""
-    return get_calendar_range_counted(start, end, strict=strict)[0]
-
-
-def get_calendar_range_counted(start: date, end: date, *, strict: bool = False) -> tuple[list, int]:
-    """Collect calendarItems week by week, plus schedules the calendar omits.
-
-    Returns the items and the number of requests made (calendar pages plus
-    the ``workoutScheduleByPeriod`` lookup; retries are not counted).
+def _read_calendar_pages(start: date, end: date, *, strict: bool) -> tuple[list, int]:
+    """The calendarItems in [start, end] and the number of pages read.
 
     Each page is the calendar week containing the requested day (live: Monday
     to Sunday, with its own ``startDate``/``endDate``); the walk continues from
@@ -193,12 +190,7 @@ def get_calendar_range_counted(start: date, end: date, *, strict: bool = False) 
     7 days (never skipping a week whatever its first weekday), and the page of
     ``end`` itself is always read, so the walk makes at most ceil(days / 7) + 1
     page reads. Items repeated across pages are kept once by
-    ``(itemType, id, date)``; supplemental schedules are skipped when their
-    schedule id is already a schedule on the calendar, and the result is
-    ordered by date. With *strict*, a failed ``workoutScheduleByPeriod``
-    lookup or a page or lookup without a list of items raises instead of
-    reading as empty, so callers can trust an absence; a no-content (HTTP
-    204) response still reads as empty.
+    ``(itemType, id, date)``.
     """
     all_items: list = []
     # Pages overlap only after a page without usable bounds.
@@ -242,9 +234,46 @@ def get_calendar_range_counted(start: date, end: date, *, strict: bool = False) 
             break
         else:
             current += timedelta(days=min(7, (end - current).days))
+    return all_items, pages
+
+
+def get_calendar_range(start: date, end: date, *, strict: bool = False) -> list:
+    """Calendar items in [start, end]; see :func:`get_calendar_range_counted`."""
+    return get_calendar_range_counted(start, end, strict=strict)[0]
+
+
+def get_calendar_range_counted(start: date, end: date, *, strict: bool = False) -> tuple[list, int]:
+    """Collect calendarItems week by week, plus schedules the calendar omits.
+
+    Returns the items and the number of requests made (calendar pages plus
+    the ``workoutScheduleByPeriod`` lookup; retries are not counted).
+
+    Supplemental schedules are skipped when their schedule id is already a
+    schedule on the calendar, and the result is ordered by date. With
+    *strict*, a failed ``workoutScheduleByPeriod`` lookup or a page or lookup
+    without a list of items raises instead of reading as empty, so callers can
+    trust an absence; a no-content (HTTP 204) response still reads as empty.
+    When a strict lookup fails with a 5xx or network error, the pages and the
+    lookup are read again together, once, after the first configured retry
+    delay, so both stay the same age; a second failure is raised.
+    """
+    # One re-read, not the full delay sequence: plan apply makes many strict
+    # reads, and each pass repeats every page against a rate-limited API.
+    delays = _resolve_retry_delays()[:1] if strict else []
+    for delay in [*delays, None]:
+        all_items, pages = _read_calendar_pages(start, end, strict=strict)
+        try:
+            scheduled = _get_scheduled_by_period(start, end, strict=strict)
+            break
+        except GarminCliError as exc:
+            # _retry_loop chains the upstream failure; an unusable payload has no cause.
+            cause = exc.__cause__
+            if delay is None or not isinstance(cause, Exception) or failure_kind(cause) not in _RETRYABLE_FAILURES:
+                raise
+        time.sleep(delay)
 
     on_calendar = {schedule_id for item in all_items if (schedule_id := calendar_schedule_id(item)) is not None}
-    for entry in _get_scheduled_by_period(start, end, strict=strict):
+    for entry in scheduled:
         if not isinstance(entry, dict) or entry.get("workoutScheduleId") in on_calendar:
             continue
         item = _schedule_as_calendar_item(entry)

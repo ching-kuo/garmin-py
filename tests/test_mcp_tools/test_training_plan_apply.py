@@ -111,6 +111,7 @@ class _SupplementalCalendar(_FakeCalendar):
     """The real range reader over a backend whose rows only workoutScheduleByPeriod lists.
 
     The lookups numbered in *failing* (from 1) get a 503; the calendar pages keep working.
+    No retry delays are configured, so a failing lookup is a failed strict read.
     """
 
     def __init__(self, rows: list[tuple[str, int, int]], failing: set[int]) -> None:
@@ -122,6 +123,8 @@ class _SupplementalCalendar(_FakeCalendar):
         super().install(mocker)
         mocker.patch("garmin_cli.services.schedule_writes.get_calendar_range", get_calendar_range)
         mocker.patch("garmin_cli.endpoints.workouts.garth").connectapi.side_effect = self.connectapi
+        mocker.patch("garmin_cli.endpoints.workouts._resolve_retry_delays", return_value=[])
+
     def connectapi(self, path: str, params: dict[str, str] | None = None, **_: Any) -> Any:
         if params is None or "workoutScheduleByPeriod" not in path:
             return {"calendarItems": []}
@@ -549,6 +552,18 @@ def test_apply_incomplete_destination_read_schedules_nothing(mocker: Any) -> Non
     assert (result["complete"], result["outcome"]) == (False, "compensated"), result
     assert result["errors"] == [{"error_code": "SERVER_ERROR", "message": "Plan application did not complete."}]
     assert fake.calls == []
+
+
+def test_apply_survives_one_failed_destination_lookup(mocker: Any) -> None:
+    fake = _SupplementalCalendar([], failing={2})
+    fake.install(mocker)
+    mocker.patch("garmin_cli.endpoints.workouts._resolve_retry_delays", return_value=[1])
+    mocker.patch("time.sleep")
+
+    result = _apply(_plan())
+
+    assert (result["complete"], result["outcome"]) == (True, "complete"), result
+    assert fake.by_date() == {"2026-07-10": [10]}
 
 
 @pytest.mark.parametrize(

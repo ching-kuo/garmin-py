@@ -352,6 +352,13 @@ class TestCalendarIncludesScheduledByPeriod:
         mocker.patch("time.sleep")
         return mock_garth
 
+    @staticmethod
+    def _reads(mock_garth: MagicMock) -> tuple[int, int]:
+        """(calendar page requests, workoutScheduleByPeriod requests)."""
+        paths = [call.args[0] for call in mock_garth.connectapi.call_args_list]
+        lookups = sum("workoutScheduleByPeriod" in path for path in paths)
+        return len(paths) - lookups, lookups
+
     def test_adds_schedule_missing_from_calendar_as_calendar_item(self, mocker: Any) -> None:
         mock_garth = self._patch(mocker, [], [_by_period_entry(9001, "2026-03-12")])
 
@@ -401,34 +408,99 @@ class TestCalendarIncludesScheduledByPeriod:
         assert get_calendar_range(date(2026, 3, 11), date(2026, 3, 17)) == [on_calendar]
 
     def test_by_period_server_error_fails_fast(self, mocker: Any) -> None:
-        self._patch(mocker, [], _http_error(503))
+        on_calendar = {"id": 1, "itemType": "workout", "date": "2026-03-11", "workoutId": 2, "title": "Run"}
+        mock_garth = self._patch(mocker, [on_calendar], _http_error(503))
         sleep = mocker.patch("time.sleep")
 
-        assert get_calendar_range(date(2026, 3, 11), date(2026, 3, 17)) == []
+        assert get_calendar_range_counted(date(2026, 3, 11), date(2026, 3, 11)) == ([on_calendar], 2)
+        assert self._reads(mock_garth) == (1, 1)
         sleep.assert_not_called()
 
     def test_live_calendar_sport_key_fills_type(self) -> None:
         live_item = {"id": 5, "itemType": "workout", "date": "2026-03-14", "workoutId": 2, "sportTypeKey": "running"}
         assert serialize_calendar_workout({"calendarItems": [live_item]})[0]["type"] == "running"
 
-    @pytest.mark.parametrize("failure", [_http_error(500), TimeoutError("read timed out")])
-    def test_strict_read_fails_when_by_period_lookup_fails(self, mocker: Any, failure: Exception) -> None:
+    @pytest.mark.parametrize(
+        ("failure", "error_code"),
+        [(_http_error(500), "SERVER_ERROR"), (TimeoutError("read timed out"), "NETWORK_ERROR")],
+    )
+    def test_strict_read_fails_when_every_by_period_lookup_fails(
+        self, mocker: Any, monkeypatch: pytest.MonkeyPatch, failure: Exception, error_code: str
+    ) -> None:
         # A recheck must not take a calendar-only read as proof a schedule is gone.
+        monkeypatch.setenv("GARMIN_CLI_RETRY_DELAYS", "1,2")
         on_calendar = {"id": 1, "itemType": "workout", "date": "2026-03-14", "workoutId": 2, "title": "Run"}
-        self._patch(mocker, [on_calendar], failure)
+        mock_garth = self._patch(mocker, [on_calendar], failure)
+        sleep = mocker.patch("time.sleep")
 
-        with pytest.raises(GarminCliError):
+        with pytest.raises(GarminCliError) as exc_info:
             get_calendar_range(date(2026, 3, 11), date(2026, 3, 17), strict=True)
+        assert exc_info.value.error_code == error_code
+        assert self._reads(mock_garth) == (4, 2)  # two passes of two pages: one re-read only
+        assert [call.args[0] for call in sleep.call_args_list] == [1]
         assert get_calendar_range(date(2026, 3, 11), date(2026, 3, 17)) == [on_calendar]
 
-    def test_strict_read_does_not_retry_the_by_period_lookup(self, mocker: Any) -> None:
-        # A retried lookup would be merged with pages read before the wait.
+    def test_strict_read_tries_the_by_period_lookup_once_per_pass(self, mocker: Any) -> None:
+        # A lookup retried on its own would be merged with pages read before the wait.
+        mocker.patch("garmin_cli.endpoints.workouts._resolve_retry_delays", return_value=[])  # a single pass
         mock_garth = self._patch(mocker, [], _http_error(503))
 
         with pytest.raises(GarminCliError):
             get_calendar_range(date(2026, 3, 11), date(2026, 3, 11), strict=True)
-        lookups = [call for call in mock_garth.connectapi.call_args_list if "workoutScheduleByPeriod" in call.args[0]]
-        assert len(lookups) == 1
+        assert self._reads(mock_garth) == (1, 1)
+
+    @pytest.mark.parametrize("failure", [_http_error(503), TimeoutError("read timed out")])
+    def test_strict_read_rereads_pages_after_a_transient_lookup_failure(self, mocker: Any, failure: Exception) -> None:
+        stale, fresh = (
+            {"id": item_id, "itemType": "workout", "date": "2026-03-11", "workoutId": 2} for item_id in (1, 2)
+        )
+        mock_garth = self._patch(mocker, [], [])
+        mock_garth.connectapi.side_effect = [
+            {"calendarItems": [stale]},
+            failure,
+            {"calendarItems": [fresh]},
+            [_by_period_entry(9001, "2026-03-11")],
+        ]
+
+        items, requests = get_calendar_range_counted(date(2026, 3, 11), date(2026, 3, 11), strict=True)
+
+        assert [item["id"] for item in items] == [2, 9001]
+        assert requests == 2  # the final pass only
+        assert self._reads(mock_garth) == (2, 2)
+
+    @pytest.mark.parametrize(
+        ("by_period", "lookups", "error_code"),
+        [
+            (_http_error(429), 2, "RATE_LIMITED"),  # the lookup itself waits out rate limits
+            (_http_error(401), 1, "AUTH_FAILED"),
+            (_http_error(404), 1, "NOT_FOUND"),
+            (_http_error(400), 1, "INVALID_INPUT"),
+            (ValueError("bad payload"), 1, None),
+            ({"message": "oops"}, 1, "SERVER_ERROR"),
+        ],
+        ids=["429", "401", "404", "400", "local", "unusable"],
+    )
+    def test_strict_read_does_not_reread_after_other_lookup_failures(
+        self, mocker: Any, monkeypatch: pytest.MonkeyPatch, by_period: Any, lookups: int, error_code: str | None
+    ) -> None:
+        monkeypatch.setenv("GARMIN_CLI_RETRY_DELAYS", "1")
+        mock_garth = self._patch(mocker, [], by_period)
+
+        with pytest.raises(GarminCliError if error_code else ValueError) as exc_info:
+            get_calendar_range(date(2026, 3, 11), date(2026, 3, 11), strict=True)
+        assert getattr(exc_info.value, "error_code", None) == error_code
+        assert self._reads(mock_garth) == (1, lookups)
+
+    def test_strict_read_does_not_reread_after_a_failed_page(
+        self, mocker: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("GARMIN_CLI_RETRY_DELAYS", "1")
+        mock_garth = self._patch(mocker, [], [])
+        mock_garth.connectapi.side_effect = _http_error(503)
+
+        with pytest.raises(GarminCliError):
+            get_calendar_range(date(2026, 3, 11), date(2026, 3, 11), strict=True)
+        assert self._reads(mock_garth) == (2, 0)  # the page's own retry
 
     def test_by_period_rate_limit_still_fails_the_calendar(self, mocker: Any) -> None:
         self._patch(mocker, [], _http_error(429))
