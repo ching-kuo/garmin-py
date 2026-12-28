@@ -82,6 +82,9 @@ def reschedule_schedule(schedule_id: int, destination: date, expected_date: str)
         existing_schedule_id = existing.get("workout_schedule_id")
         if not is_positive_id(existing_schedule_id):
             return _conflict("destination_schedule_id_unavailable")
+        if existing_schedule_id == schedule_id:
+            # The source itself moved here between the two reads; deleting it would lose it.
+            return _conflict("source_schedule_changed")
         verified_op = {"action": "move", "state": "verified", "schedule_id": existing_schedule_id}
         try:
             unschedule_workout(schedule_id)
@@ -102,7 +105,9 @@ def reschedule_schedule(schedule_id: int, destination: date, expected_date: str)
         return write_result("unknown", [{"action": "schedule", "state": "unknown", "error_code": error_code(exc)}])
     new_schedule_id = extract_id(raw, "workoutScheduleId")
     try:
-        reported_id = landed_schedule(destination, new_schedule_id, workout_id, schedule_ids(destination_rows))
+        # The source is never the new row, even if something else moves it here meanwhile.
+        known = schedule_ids(destination_rows) | {schedule_id}
+        reported_id = landed_schedule(destination, new_schedule_id, workout_id, known)
     except Exception as exc:
         # The source stays: the destination was never verified.
         errors = [{"error_code": error_code(exc), "message": "New schedule could not be verified."}]

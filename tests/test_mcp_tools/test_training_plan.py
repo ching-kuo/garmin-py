@@ -559,6 +559,38 @@ def test_reschedule_cleans_unverified_destination(
     unschedule.assert_called_once_with(99)
 
 
+def test_reschedule_does_not_delete_a_source_that_moved_onto_the_destination(mocker: Any) -> None:
+    mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
+    mocker.patch(
+        "garmin_cli.services.schedule_writes.get_calendar_range",
+        # Between the two reads something else moved schedule 50 to the new date.
+        side_effect=[[_source_row()], [{**_source_row(), "date": "2026-07-10"}]],
+    )
+    unschedule = mocker.patch("garmin_cli.services.plan_reschedule.unschedule_workout")
+
+    result = _reschedule()
+
+    assert result["conflicts"] == [{"reason": "source_schedule_changed"}]
+    unschedule.assert_not_called()
+
+
+def test_reschedule_does_not_take_a_moved_source_for_its_own_id_less_write(mocker: Any) -> None:
+    mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
+    mocker.patch(
+        "garmin_cli.services.schedule_writes.get_calendar_range",
+        # The write returned no id, and the only new row on the date is the source, moved by something else.
+        side_effect=[[_source_row()], [], [{**_source_row(), "date": "2026-07-10"}]],
+    )
+    mocker.patch("garmin_cli.services.plan_reschedule.schedule_workout", return_value={})
+    unschedule = mocker.patch("garmin_cli.services.plan_reschedule.unschedule_workout")
+
+    result = _reschedule()
+
+    assert result["outcome"] == "unknown"
+    assert result["conflicts"] == [{"reason": "destination_schedule_id_unavailable"}]
+    unschedule.assert_not_called()
+
+
 def test_reschedule_keeps_source_when_destination_id_is_unavailable(mocker: Any) -> None:
     mocker.patch("garmin_cli.mcp_tools.training_plan.ensure_authenticated")
     mocker.patch(
