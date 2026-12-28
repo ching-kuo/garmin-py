@@ -353,6 +353,7 @@ The simplified input schema for `workout create` and `workout update`. All field
 | `swimming` | Pool / open water swimming |
 | `cardio_training` | Gym cardio / fitness equipment |
 | `multi_sport` | Triathlon / duathlon |
+| `mobility` | Mobility / stretching (timed steps; no exercise names) |
 | `other` | Any other sport |
 
 `walking`, `hiking` and `fitness_equipment` are rejected with `INVALID_INPUT`: Garmin has no such workout sports and stored them as swimming, yoga and cardio training when tried live on 2026-12-26. Use `other` for a walk or hike, and `cardio_training` instead of `fitness_equipment`. `multi_sport` sends the catalog id, but Garmin rejected a `multi_sport` create with `INVALID_INPUT` when tried live on 2026-12-25.

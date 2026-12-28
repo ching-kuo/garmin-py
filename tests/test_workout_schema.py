@@ -57,6 +57,7 @@ class TestValidateWorkoutInput:
             "cycling",
             "swimming",
             "cardio_training",
+            "mobility",
             "multi_sport",
             "other",
         ],

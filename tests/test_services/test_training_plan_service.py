@@ -191,7 +191,7 @@ def test_preview_keeps_an_applied_inline_workout_of_every_sport(sport: str) -> N
     }
     payload = {**build_garmin_payload(workout), "workoutId": 10}
     # Garmin stores the id and reads back its own key for it (ids live-probed 2026-12-25).
-    stored_keys = {1: "running", 2: "cycling", 3: "other", 4: "swimming", 6: "cardio_training", 10: "multi_sport"}
+    stored_keys = {1: "running", 2: "cycling", 3: "other", 4: "swimming", 6: "cardio_training", 10: "multi_sport", 11: "mobility"}
     payload["sportType"]["sportTypeKey"] = stored_keys[payload["sportType"]["sportTypeId"]]
     projection = serialize_workout_detail(payload)[0]["write_projection"]
     plan = _plan()

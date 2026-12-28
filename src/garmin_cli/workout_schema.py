@@ -15,6 +15,7 @@ SPORT_TYPES: dict[str, int] = {
     "swimming": 4,
     "multi_sport": 10,
     "cardio_training": 6,
+    "mobility": 11,
     "other": 3,
 }
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `mobility` is accepted as a workout `sport` (`workout create` / `workout_create`, `workout update`, inline workouts in `plan preview` / `plan apply`), sent with Garmin's catalog id 11. Steps use the same schema as other sports, so a mobility workout is a sequence of timed steps without named exercises.
+
 ## [4.0.0] - 2026-12-28
 
 ### Fixed
