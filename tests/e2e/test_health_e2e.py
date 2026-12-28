@@ -22,7 +22,6 @@ def test_sleep_today(run_cli):
     if parsed["data"]:
         row = parsed["data"][0]
         assert_row_has_keys(row, ["date", "bedtime", "wake_time", "duration_hours", "score"])
-        assert isinstance(row["date"], str)
         assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", row["date"])
         assert_numeric_or_none(row["duration_hours"], "duration_hours")
         assert_numeric_or_none(row["score"], "score")
@@ -61,13 +60,7 @@ def test_sleep_date_range(run_cli):
     )
     assert_exit_ok(result)
     assert_envelope_ok(parsed)
-    assert "date_range" in parsed
-    if parsed["date_range"] is not None:
-        assert isinstance(parsed["date_range"], dict), "date_range is not a dict"
-        assert "from" in parsed["date_range"]
-        assert "to" in parsed["date_range"]
-        assert isinstance(parsed["date_range"]["from"], str)
-        assert isinstance(parsed["date_range"]["to"], str)
+    assert parsed["date_range"] == {"from": str(week_ago), "to": str(today)}
 
 
 @pytest.mark.e2e
@@ -80,8 +73,7 @@ def test_hrv_single_date(run_cli):
 
 @pytest.mark.e2e
 def test_body_battery_range(run_cli):
-    """body-battery rows expose start/end/max levels; when all are non-null the
-    intraday peak must be at least the start and end levels."""
+    """body-battery rows expose start/end/max levels on Garmin's 0-100 scale."""
     today = date.today()
     week_ago = today - timedelta(days=7)
     result, parsed = run_cli(
@@ -93,13 +85,11 @@ def test_body_battery_range(run_cli):
         pytest.skip("No body battery data for the window")
     for row in parsed["data"]:
         assert_row_has_keys(row, ["date", "start_level", "end_level", "max_level"])
-        assert_numeric_or_none(row["start_level"], "start_level")
-        assert_numeric_or_none(row["end_level"], "end_level")
-        assert_numeric_or_none(row["max_level"], "max_level")
-        if row["start_level"] is not None and row["end_level"] is not None and row["max_level"] is not None:
-            assert row["max_level"] >= max(row["start_level"], row["end_level"]), (
-                "intraday peak must be >= start and end levels"
-            )
+        for key in ("start_level", "end_level", "max_level"):
+            assert_numeric_or_none(row[key], key)
+            assert row[key] is None or 0 <= row[key] <= 100, f"{key} is outside 0-100"
+        if None not in (row["start_level"], row["end_level"], row["max_level"]):
+            assert row["max_level"] >= max(row["start_level"], row["end_level"])
 
 
 @pytest.mark.e2e

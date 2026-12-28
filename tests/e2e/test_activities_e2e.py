@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from tests.e2e.conftest import (
+    _invoke_cli_json,
     assert_envelope_ok,
     assert_exit_ok,
     assert_row_has_keys,
@@ -12,10 +13,24 @@ from tests.e2e.conftest import (
 
 
 @pytest.fixture(scope="module")
-def activity_id(request, cli_runner, rate_limiter, garth_session):
-    if not request.config.getoption("--e2e", default=False):
-        return None
-    return fetch_first_resource_id(cli_runner, rate_limiter, "activity")
+def activity_id(cli_runner, rate_limiter, garth_session):
+    first_id = fetch_first_resource_id(cli_runner, rate_limiter, "activity")
+    if first_id is None:
+        pytest.skip("No activities found")
+    return first_id
+
+
+@pytest.fixture(scope="module")
+def multisport_id(cli_runner, rate_limiter, garth_session):
+    result, parsed = _invoke_cli_json(
+        cli_runner, rate_limiter,
+        ["activity", "list", "--limit", "50", "--type", "multi_sport"],
+    )
+    assert_exit_ok(result)
+    assert_envelope_ok(parsed)
+    if not parsed["data"]:
+        pytest.skip("No multisport activities found in account")
+    return parsed["data"][0]["id"]
 
 
 @pytest.mark.e2e
@@ -35,51 +50,33 @@ def test_list_activities_with_type_filter(run_cli):
     result, parsed = run_cli(["activity", "list", "--limit", "3", "--type", "running"])
     assert_exit_ok(result)
     assert_envelope_ok(parsed)
-    if parsed["data"]:
-        for row in parsed["data"]:
-            assert "running" in row["type"].lower()
+    for row in parsed["data"]:
+        assert "running" in row["type"].lower()
 
 
 @pytest.mark.e2e
 def test_get_activity_by_id(run_cli, activity_id):
-    if activity_id is None:
-        pytest.skip("No activities found")
     result, parsed = run_cli(["activity", "get", str(activity_id)])
     assert_exit_ok(result)
     assert_envelope_ok(parsed)
 
 
 @pytest.mark.e2e
-def test_get_multisport_activity(run_cli, rate_limiter, cli_runner, garth_session):
-    """Fetch a multisport activity and verify child activities are returned."""
-    from tests.e2e.conftest import _invoke_cli_json
-
-    result, parsed = _invoke_cli_json(
-        cli_runner, rate_limiter,
-        ["activity", "list", "--limit", "50", "--type", "multi_sport"],
-    )
-    assert_exit_ok(result)
-    assert_envelope_ok(parsed)
-
-    if not parsed["data"]:
-        pytest.skip("No multisport activities found in account")
-
-    ms_id = parsed["data"][0]["id"]
-    result, parsed = run_cli(["activity", "get", str(ms_id)])
+def test_get_multisport_activity(run_cli, multisport_id):
+    result, parsed = run_cli(["activity", "get", str(multisport_id)])
     assert_exit_ok(result)
     assert_envelope_ok(parsed)
 
     assert parsed["count"] >= 1
     parent = parsed["data"][0]
-    assert parent["id"] == ms_id
+    assert parent["id"] == multisport_id
 
-    # If the API returned childIds, the response should include children
+    # A parent without childIds comes back with no children key.
+    children = parsed.get("children", [])
     if "children" in parsed:
-        children = parsed["children"]
-        assert isinstance(children, list)
-        assert len(children) >= 1
-        for child in children:
-            assert_row_has_keys(child, ["id", "sport", "distance_km", "duration_min"])
+        assert isinstance(children, list) and children
+    for child in children:
+        assert_row_has_keys(child, ["id", "sport", "distance_km", "duration_min"])
 
 
 @pytest.mark.e2e
@@ -109,8 +106,6 @@ def test_list_activities_with_days(run_cli):
 
 @pytest.mark.e2e
 def test_get_activity_weather(run_cli, activity_id):
-    if activity_id is None:
-        pytest.skip("No activities found")
     result, parsed = run_cli(["activity", "weather", str(activity_id)])
     assert_exit_ok(result)
     assert_envelope_ok(parsed)
@@ -121,8 +116,6 @@ def test_get_activity_detail_union_schema_and_manifest(run_cli, activity_id):
     """activity get --detail returns the full union schema with sport-applicable
     keys populated and inapplicable keys present as null. When unavailable is
     present, every entry must declare a recognised reason."""
-    if activity_id is None:
-        pytest.skip("No activities found")
     result, parsed = run_cli(["activity", "get", "--detail", str(activity_id)])
     assert_exit_ok(result)
     assert_envelope_ok(parsed)
@@ -167,8 +160,6 @@ def test_get_activity_detail_union_schema_and_manifest(run_cli, activity_id):
 @pytest.mark.e2e
 def test_get_activity_with_laps_flag(run_cli, activity_id):
     """activity get --laps adds a laps[] envelope alongside detail data."""
-    if activity_id is None:
-        pytest.skip("No activities found")
     result, parsed = run_cli(["activity", "get", "--detail", "--laps", str(activity_id)])
     assert_exit_ok(result)
     assert_envelope_ok(parsed)
@@ -182,8 +173,6 @@ def test_get_activity_with_laps_flag(run_cli, activity_id):
 @pytest.mark.e2e
 def test_activity_laps_subcommand(run_cli, activity_id):
     """activity laps returns lap rows; multisport activities stamp leg_index."""
-    if activity_id is None:
-        pytest.skip("No activities found")
     result, parsed = run_cli(["activity", "laps", str(activity_id)])
     assert_exit_ok(result)
     assert_envelope_ok(parsed)
@@ -195,8 +184,6 @@ def test_activity_laps_subcommand(run_cli, activity_id):
 @pytest.mark.e2e
 def test_activity_zones_subcommand(run_cli, activity_id):
     """activity zones returns time-in-zone breakdown rows."""
-    if activity_id is None:
-        pytest.skip("No activities found")
     result, parsed = run_cli(["activity", "zones", str(activity_id)])
     assert_exit_ok(result)
     assert_envelope_ok(parsed)
@@ -212,10 +199,6 @@ def test_activity_zones_subcommand(run_cli, activity_id):
 def test_activity_detail_metrics_subcommand(run_cli, activity_id):
     """activity detail-metrics pivots the raw sample stream into one row per
     sample keyed by metric key; --metric restricts the columns to the subset."""
-    if activity_id is None:
-        pytest.skip("No activities found")
-
-    # Discover which metric keys this activity actually recorded.
     describe_result, describe_parsed = run_cli(["activity", "metrics-describe", str(activity_id)])
     assert_exit_ok(describe_result)
     assert_envelope_ok(describe_parsed)
@@ -248,22 +231,10 @@ def test_activity_detail_metrics_subcommand(run_cli, activity_id):
 
 
 @pytest.mark.e2e
-def test_multisport_laps_fan_out(run_cli, rate_limiter, cli_runner, garth_session):
+def test_multisport_laps_fan_out(run_cli, multisport_id):
     """For multisport parents, activity laps fans out to each child leg and
     stamps a 0-based leg_index on every row."""
-    from tests.e2e.conftest import _invoke_cli_json
-
-    result, parsed = _invoke_cli_json(
-        cli_runner, rate_limiter,
-        ["activity", "list", "--limit", "50", "--type", "multi_sport"],
-    )
-    assert_exit_ok(result)
-    assert_envelope_ok(parsed)
-    if not parsed["data"]:
-        pytest.skip("No multisport activities found in account")
-
-    ms_id = parsed["data"][0]["id"]
-    result, parsed = run_cli(["activity", "laps", str(ms_id)])
+    result, parsed = run_cli(["activity", "laps", str(multisport_id)])
     assert_exit_ok(result)
     assert_envelope_ok(parsed)
     if not parsed["data"]:

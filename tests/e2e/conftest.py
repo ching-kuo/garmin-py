@@ -8,6 +8,7 @@ import pytest
 from click.testing import CliRunner
 
 from garmin_cli.cli import cli
+from garmin_cli.config import CliConfig
 from tests.backend_fixtures import BackendFixtureController
 
 
@@ -151,6 +152,14 @@ def garth_session():
 
     yield garth_home
     mp.undo()
+
+
+@pytest.fixture(scope="module")
+def mcp_server_live(garth_session: str) -> Any:
+    # Imported here so the CLI tests still collect without the mcp extra.
+    from garmin_cli.mcp_server import create_mcp_server
+
+    return create_mcp_server(CliConfig(garth_home=garth_session))
 
 
 @pytest.fixture()

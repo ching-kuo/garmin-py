@@ -6,6 +6,7 @@ import pytest
 from tests.e2e.conftest import (
     assert_envelope_ok,
     assert_exit_ok,
+    assert_numeric_or_none,
     assert_row_has_keys,
 )
 
@@ -15,7 +16,6 @@ def test_vo2max(run_cli):
     result, parsed = run_cli(["performance", "vo2max"])
     assert_exit_ok(result)
     assert_envelope_ok(parsed)
-    assert parsed is not None
     assert parsed["data"], "Expected at least one VO2 max row"
 
     dates = set()
@@ -63,7 +63,7 @@ def test_personal_records(run_cli):
             ["type_id", "label", "value", "activity_type", "date", "activity_id", "activity_name"],
         )
         assert isinstance(row["type_id"], int)
-        assert row["value"] is None or isinstance(row["value"], (int, float))
+        assert_numeric_or_none(row["value"], "value")
     if parsed["data"]:
         labels = {row["label"] for row in parsed["data"] if row["label"]}
         assert labels, "Expected at least one confidently mapped record label"

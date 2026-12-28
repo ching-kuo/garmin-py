@@ -15,16 +15,9 @@ from tests.helpers import require_mcp
 
 require_mcp()
 
-from garmin_cli.config import CliConfig  # noqa: E402
-from garmin_cli.mcp_server import create_mcp_server  # noqa: E402
 from tests.e2e.test_mcp_e2e import _call_tool_json  # noqa: E402
 
 pytestmark = pytest.mark.e2e
-
-
-@pytest.fixture(scope="module")
-def mcp_server_live(garth_session):
-    return create_mcp_server(CliConfig(garth_home=garth_session))
 
 _SNAPSHOT_STATES = {
     "completed_exact",
@@ -36,7 +29,6 @@ _SNAPSHOT_STATES = {
 }
 
 
-@pytest.mark.e2e
 def test_coach_snapshot_live_defaults(mcp_server_live, rate_limiter):
     snapshot = _call_tool_json(mcp_server_live, rate_limiter, "coach_snapshot", extra_delay=5.0)
 
@@ -70,8 +62,6 @@ def test_coach_snapshot_live_defaults(mcp_server_live, rate_limiter):
     signals = snapshot["recovery"]["signals"]
     assert isinstance(signals, list) and signals
     for row in signals:
-        if row.get("baseline_from") is None:
-            continue
         # Daily signals must report their shorter (9-day) window, not the
         # 28-day baseline window.
         expected_days = 9 if row["signal"] in {"resting_heart_rate", "stress"} else 28
@@ -89,7 +79,6 @@ def test_coach_snapshot_live_defaults(mcp_server_live, rate_limiter):
         assert isinstance(wellness[section], list)
 
 
-@pytest.mark.e2e
 def test_training_plan_reconcile_live(mcp_server_live, rate_limiter):
     end = date.today()
     start = end - timedelta(days=13)
@@ -114,7 +103,6 @@ def test_training_plan_reconcile_live(mcp_server_live, rate_limiter):
             assert entry["planned"] is None
 
 
-@pytest.mark.e2e
 def test_training_plan_preview_live_is_read_only(mcp_server_live, rate_limiter):
     workouts = _call_tool_json(
         mcp_server_live, rate_limiter, "workout_list", {"limit": 1}
@@ -144,19 +132,16 @@ def test_training_plan_preview_live_is_read_only(mcp_server_live, rate_limiter):
         assert ops[0]["action"] == "schedule"
         assert ops[0]["state"] == "planned"
         assert ops[0]["date"] == target.isoformat()
+
+        # Destination was free during preview; it must still be free afterwards.
+        calendar = _call_tool_json(
+            mcp_server_live,
+            rate_limiter,
+            "training_plan_reconcile",
+            {"start_date": target.isoformat(), "end_date": target.isoformat()},
+            extra_delay=5.0,
+        )
+        assert [row for row in calendar["entries"] if row["planned"] is not None] == []
     else:
         # A real occupant on the target date is legitimate live state.
         assert all(c["reason"] == "destination_occupied" for c in preview["conflicts"])
-
-    # Preview must not have written anything: the target date stays as it was.
-    calendar = _call_tool_json(
-        mcp_server_live,
-        rate_limiter,
-        "training_plan_reconcile",
-        {"start_date": target.isoformat(), "end_date": target.isoformat()},
-        extra_delay=5.0,
-    )
-    planned = [row for row in calendar["entries"] if row["planned"] is not None]
-    if preview["complete"]:
-        # Destination was free during preview; it must still be free afterwards.
-        assert planned == []

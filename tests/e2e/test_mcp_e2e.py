@@ -12,8 +12,6 @@ from tests.helpers import require_mcp
 
 require_mcp()
 
-from garmin_cli.config import CliConfig  # noqa: E402
-from garmin_cli.mcp_server import create_mcp_server  # noqa: E402
 from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 from tests.e2e.conftest import assert_row_has_keys  # noqa: E402
 
@@ -31,12 +29,7 @@ def _call_tool_json(
         result = asyncio.run(mcp_server.call_tool(tool_name, args or {}))
     finally:
         rate_limiter.mark_complete()
-    # mcp 2.x returns a CallToolResult; 1.x returned a (content, meta) tuple.
-    if hasattr(result, "content"):
-        content_list = result.content
-    else:
-        content_list = result[0] if isinstance(result, tuple) else result
-    return json.loads(content_list[0].text)
+    return json.loads(result.content[0].text)
 
 
 def assert_mcp_envelope_ok(parsed: dict[str, Any]) -> None:
@@ -48,12 +41,6 @@ def assert_mcp_envelope_ok(parsed: dict[str, Any]) -> None:
     assert parsed["count"] == len(parsed["rows"]), (
         f"count mismatch: count={parsed['count']}, len(rows)={len(parsed['rows'])}"
     )
-
-
-@pytest.fixture(scope="module")
-def mcp_server_live(garth_session):
-    config = CliConfig(garth_home=garth_session)
-    return create_mcp_server(config)
 
 
 @pytest.fixture(scope="module")
@@ -70,56 +57,18 @@ def recent_range() -> dict[str, str]:
 
 
 @pytest.mark.e2e
-def test_health_daily_summary_mcp(mcp_server_live, rate_limiter, single_day_range):
-    parsed = _call_tool_json(mcp_server_live, rate_limiter, "health_daily_summary", single_day_range)
-    assert_mcp_envelope_ok(parsed)
-    if parsed["rows"]:
-        assert_row_has_keys(
-            parsed["rows"][0],
-            [
-                "date",
-                "total_steps",
-                "distance_km",
-                "active_kilocalories",
-                "floors_ascended",
-                "floors_descended",
-                "moderate_intensity_minutes",
-                "vigorous_intensity_minutes",
-                "resting_heart_rate",
-            ],
-        )
-
-
-@pytest.mark.e2e
-def test_health_steps_mcp(mcp_server_live, rate_limiter, recent_range):
-    parsed = _call_tool_json(mcp_server_live, rate_limiter, "health_steps", recent_range)
-    assert_mcp_envelope_ok(parsed)
-    if parsed["rows"]:
-        assert_row_has_keys(parsed["rows"][0], ["date", "total_steps", "total_distance", "step_goal"])
-
-
-@pytest.mark.e2e
-def test_health_intensity_minutes_mcp(mcp_server_live, rate_limiter, recent_range):
-    parsed = _call_tool_json(mcp_server_live, rate_limiter, "health_intensity_minutes", recent_range)
-    assert_mcp_envelope_ok(parsed)
-    if parsed["rows"]:
-        assert_row_has_keys(parsed["rows"][0], ["date", "moderate_value", "vigorous_value", "weekly_goal"])
-
-
-@pytest.mark.e2e
 def test_health_body_battery_mcp(mcp_server_live, rate_limiter, recent_range):
-    """health_body_battery rows carry start/end/max levels; the intraday peak is
-    at least the start and end levels whenever all three are non-null."""
+    """health_body_battery rows carry start/end/max levels on Garmin's 0-100 scale."""
     parsed = _call_tool_json(mcp_server_live, rate_limiter, "health_body_battery", recent_range)
     assert_mcp_envelope_ok(parsed)
     if not parsed["rows"]:
         pytest.skip("No body battery data for the window")
     for row in parsed["rows"]:
         assert_row_has_keys(row, ["date", "start_level", "end_level", "max_level"])
-        if row["start_level"] is not None and row["end_level"] is not None and row["max_level"] is not None:
-            assert row["max_level"] >= max(row["start_level"], row["end_level"]), (
-                "intraday peak must be >= start and end levels"
-            )
+        for key in ("start_level", "end_level", "max_level"):
+            assert row[key] is None or 0 <= row[key] <= 100, f"{key} is outside 0-100"
+        if None not in (row["start_level"], row["end_level"], row["max_level"]):
+            assert row["max_level"] >= max(row["start_level"], row["end_level"])
 
 
 @pytest.mark.e2e
@@ -135,45 +84,46 @@ def test_performance_race_predictions_mcp(mcp_server_live, rate_limiter):
 
 
 @pytest.mark.e2e
-def test_performance_endurance_score_mcp(mcp_server_live, rate_limiter, single_day_range):
-    parsed = _call_tool_json(mcp_server_live, rate_limiter, "performance_endurance_score", single_day_range)
-    assert_mcp_envelope_ok(parsed)
-    if parsed["rows"]:
-        assert_row_has_keys(parsed["rows"][0], ["date", "overall_score", "endurance_classification"])
-
-
-@pytest.mark.e2e
-def test_performance_hill_score_mcp(mcp_server_live, rate_limiter, single_day_range):
-    parsed = _call_tool_json(mcp_server_live, rate_limiter, "performance_hill_score", single_day_range)
-    assert_mcp_envelope_ok(parsed)
-    if parsed["rows"]:
-        assert_row_has_keys(parsed["rows"][0], ["date", "overall_score", "endurance_score", "strength_score"])
-
-
-@pytest.mark.e2e
 @pytest.mark.parametrize(
-    ("tool", "keys"),
+    ("tool", "range_fixture", "keys"),
     [
-        ("performance_ftp_history", ["date", "sport", "ftp_watts"]),
-        ("performance_acclimation", ["date", "heat_acclimation_pct", "altitude_acclimation"]),
-        ("performance_cycling_ability", ["date", "aerobic_endurance", "profile_type"]),
-        ("performance_power_curve", ["duration_s", "power_w", "activity_id"]),
-        ("performance_fastest_splits", ["distance_m", "time_s", "activity_id"]),
+        (
+            "health_daily_summary",
+            "single_day_range",
+            [
+                "date",
+                "total_steps",
+                "distance_km",
+                "active_kilocalories",
+                "floors_ascended",
+                "floors_descended",
+                "moderate_intensity_minutes",
+                "vigorous_intensity_minutes",
+                "resting_heart_rate",
+            ],
+        ),
+        ("health_steps", "recent_range", ["date", "total_steps", "total_distance", "step_goal"]),
+        ("health_intensity_minutes", "recent_range", ["date", "moderate_value", "vigorous_value", "weekly_goal"]),
+        ("performance_endurance_score", "single_day_range", ["date", "overall_score", "endurance_classification"]),
+        (
+            "performance_hill_score",
+            "single_day_range",
+            ["date", "overall_score", "endurance_score", "strength_score"],
+        ),
+        ("performance_ftp_history", "recent_range", ["date", "sport", "ftp_watts"]),
+        ("performance_acclimation", "recent_range", ["date", "heat_acclimation_pct", "altitude_acclimation"]),
+        ("performance_cycling_ability", "recent_range", ["date", "aerobic_endurance", "profile_type"]),
+        ("performance_power_curve", "recent_range", ["duration_s", "power_w", "activity_id"]),
+        ("performance_fastest_splits", "recent_range", ["distance_m", "time_s", "activity_id"]),
+        ("device_list", None, ["device_id", "display_name", "device_type", "last_sync_time"]),
     ],
 )
-def test_performance_trend_tools_mcp(mcp_server_live, rate_limiter, recent_range, tool, keys):
-    parsed = _call_tool_json(mcp_server_live, rate_limiter, tool, recent_range)
+def test_read_tool_row_keys_mcp(request, mcp_server_live, rate_limiter, tool, range_fixture, keys):
+    args = request.getfixturevalue(range_fixture) if range_fixture else {}
+    parsed = _call_tool_json(mcp_server_live, rate_limiter, tool, args)
     assert_mcp_envelope_ok(parsed)
     if parsed["rows"]:
         assert_row_has_keys(parsed["rows"][0], keys)
-
-
-@pytest.mark.e2e
-def test_device_list_mcp(mcp_server_live, rate_limiter):
-    parsed = _call_tool_json(mcp_server_live, rate_limiter, "device_list", {})
-    assert_mcp_envelope_ok(parsed)
-    if parsed["rows"]:
-        assert_row_has_keys(parsed["rows"][0], ["device_id", "display_name", "device_type", "last_sync_time"])
 
 
 @pytest.fixture(scope="module")
@@ -181,22 +131,19 @@ def first_activity_id(mcp_server_live, rate_limiter):
     parsed = _call_tool_json(
         mcp_server_live, rate_limiter, "activity_list", {"limit": 1},
     )
-    rows = parsed.get("rows") or []
-    if not rows:
-        return None
-    return rows[0].get("id")
+    if not parsed["rows"]:
+        pytest.skip("No activities found")
+    return int(parsed["rows"][0]["id"])
 
 
 @pytest.mark.e2e
 def test_activity_get_detail_mcp_manifest(mcp_server_live, rate_limiter, first_activity_id):
     """activity_get(detail=True) returns union schema and (when present)
     a well-formed unavailable[] manifest."""
-    if first_activity_id is None:
-        pytest.skip("No activities found")
     parsed = _call_tool_json(
         mcp_server_live, rate_limiter,
         "activity_get",
-        {"activity_id": int(first_activity_id), "detail": True},
+        {"activity_id": first_activity_id, "detail": True},
     )
     assert_mcp_envelope_ok(parsed)
     if not parsed["rows"]:
@@ -232,47 +179,26 @@ def test_activity_get_detail_mcp_manifest(mcp_server_live, rate_limiter, first_a
 
 
 @pytest.mark.e2e
-def test_activity_laps_mcp(mcp_server_live, rate_limiter, first_activity_id):
-    if first_activity_id is None:
-        pytest.skip("No activities found")
-    parsed = _call_tool_json(
-        mcp_server_live, rate_limiter,
-        "activity_laps",
-        {"activity_id": int(first_activity_id)},
-    )
+@pytest.mark.parametrize(
+    ("tool", "keys"),
+    [
+        ("activity_laps", ["lap_index", "duration_min", "distance_km"]),
+        ("activity_hr_zones", ["zone", "zone_low_bpm", "zone_high_bpm", "minutes_in_zone"]),
+    ],
+)
+def test_activity_row_keys_mcp(mcp_server_live, rate_limiter, first_activity_id, tool, keys):
+    parsed = _call_tool_json(mcp_server_live, rate_limiter, tool, {"activity_id": first_activity_id})
     assert_mcp_envelope_ok(parsed)
     if parsed["rows"]:
-        assert_row_has_keys(
-            parsed["rows"][0],
-            ["lap_index", "duration_min", "distance_km"],
-        )
-
-
-@pytest.mark.e2e
-def test_activity_hr_zones_mcp(mcp_server_live, rate_limiter, first_activity_id):
-    if first_activity_id is None:
-        pytest.skip("No activities found")
-    parsed = _call_tool_json(
-        mcp_server_live, rate_limiter,
-        "activity_hr_zones",
-        {"activity_id": int(first_activity_id)},
-    )
-    assert_mcp_envelope_ok(parsed)
-    if parsed["rows"]:
-        assert_row_has_keys(
-            parsed["rows"][0],
-            ["zone", "zone_low_bpm", "zone_high_bpm", "minutes_in_zone"],
-        )
+        assert_row_has_keys(parsed["rows"][0], keys)
 
 
 @pytest.mark.e2e
 def test_activity_metrics_describe_mcp(mcp_server_live, rate_limiter, first_activity_id):
-    if first_activity_id is None:
-        pytest.skip("No activities found")
     parsed = _call_tool_json(
         mcp_server_live, rate_limiter,
         "activity_metrics_describe",
-        {"activity_id": int(first_activity_id)},
+        {"activity_id": first_activity_id},
     )
     assert_mcp_envelope_ok(parsed)
     if parsed["rows"]:
@@ -290,13 +216,10 @@ def test_activity_detail_metrics_mcp(mcp_server_live, rate_limiter, first_activi
     """activity_detail_metrics returns one row per sample keyed by metric key;
     a metrics filter (derived from activity_metrics_describe) keeps the response
     small and the row keys must match exactly that filter."""
-    if first_activity_id is None:
-        pytest.skip("No activities found")
-
     describe = _call_tool_json(
         mcp_server_live, rate_limiter,
         "activity_metrics_describe",
-        {"activity_id": int(first_activity_id)},
+        {"activity_id": first_activity_id},
     )
     assert_mcp_envelope_ok(describe)
     keys = [row["key"] for row in describe["rows"] if row.get("key")]
@@ -308,7 +231,7 @@ def test_activity_detail_metrics_mcp(mcp_server_live, rate_limiter, first_activi
     parsed = _call_tool_json(
         mcp_server_live, rate_limiter,
         "activity_detail_metrics",
-        {"activity_id": int(first_activity_id), "metrics": ",".join(wanted)},
+        {"activity_id": first_activity_id, "metrics": ",".join(wanted)},
     )
     assert_mcp_envelope_ok(parsed)
     if not parsed["rows"]:

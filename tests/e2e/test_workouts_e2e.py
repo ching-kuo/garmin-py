@@ -6,15 +6,12 @@ import pytest
 from tests.e2e.conftest import (
     assert_envelope_ok,
     assert_exit_ok,
-    assert_row_has_keys,
     fetch_first_resource_id,
 )
 
 
 @pytest.fixture(scope="module")
-def workout_id(request, cli_runner, rate_limiter, garth_session):
-    if not request.config.getoption("--e2e", default=False):
-        return None
+def workout_id(cli_runner, rate_limiter, garth_session):
     return fetch_first_resource_id(cli_runner, rate_limiter, "workout")
 
 
@@ -23,9 +20,9 @@ def test_list_workouts(run_cli):
     result, parsed = run_cli(["workout", "list", "--limit", "3"])
     assert_exit_ok(result)
     assert_envelope_ok(parsed)
-    if parsed["data"]:
-        row = parsed["data"][0]
-        assert_row_has_keys(row, ["id", "name"])
+    for row in parsed["data"]:
+        assert row["id"] is not None, "workout row has no id"
+        assert "name" in row, "workout row has no name key"
 
 
 @pytest.mark.e2e
