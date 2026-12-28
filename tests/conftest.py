@@ -88,6 +88,28 @@ def _reset_personal_api(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
         monkeypatch.delenv(personal_api.API_KEY_ENV, raising=False)
 
 
+def _no_real_garmin(*args: object, **kwargs: object) -> None:
+    # pytest.fail, not an ordinary exception: ensure_authenticated catches Exception.
+    pytest.fail("a unit test reached real Garmin; patch auth, the backend or the Personal API transport")
+
+
+@pytest.fixture(autouse=True)
+def _block_real_garmin(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A unit test that misses its mock fails instead of talking to Garmin."""
+    from garmin_cli import auth, backend, personal_api
+
+    if "e2e" in request.keywords:
+        return
+    monkeypatch.setattr(backend, "Garmin", _no_real_garmin)
+    monkeypatch.setattr(personal_api.requests, "request", _no_real_garmin)
+    # An e2e test earlier in the same run leaves a live session and a warm probe cache.
+    monkeypatch.setattr(backend, "_backend", None)
+    monkeypatch.setattr(backend, "_garth_home", None)
+    monkeypatch.setattr(auth, "_last_probe_ok", {})
+    monkeypatch.setattr(auth, "_cached_garth_home", None)
+    monkeypatch.setattr(auth, "_pending_mfa", None)
+
+
 @pytest.fixture()
 def sample_sleep_raw() -> dict:
     return {

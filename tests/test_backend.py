@@ -709,6 +709,7 @@ class TestSingleRetryLayer:
 
         (garth_home / "garmin_tokens.json").write_text('{"di_token":"abc"}')
         monkeypatch.setattr(garminconnect.Garmin, "login", lambda self, tokenstore=None: None)
+        monkeypatch.setattr(backend, "Garmin", garminconnect.Garmin)  # real client, login stubbed above
         monkeypatch.setattr(Client, "get_api_headers", lambda self: {})
         monkeypatch.setenv("GARMIN_CLI_RETRY_DELAYS", "1,2,3")
         monkeypatch.setattr("time.sleep", lambda _s: None)
@@ -749,6 +750,7 @@ class TestRefreshFailureSurfacing:
 
         (garth_home / "garmin_tokens.json").write_text('{"di_token":"abc"}')
         monkeypatch.setattr(garminconnect.Garmin, "login", lambda self, tokenstore=None: None)
+        monkeypatch.setattr(backend, "Garmin", garminconnect.Garmin)  # real client, login stubbed above
         monkeypatch.setattr(Client, "get_api_headers", lambda self: {})
         monkeypatch.setattr(Client, "_token_expires_soon", lambda self: False)
         monkeypatch.setattr(Client, "_di_token_post", _di_token_post)
@@ -763,3 +765,13 @@ class TestRefreshFailureSurfacing:
             backend.connectapi("/calendar-service/year/2026/month/0/day/1/start/1")
 
         assert failure_kind(exc_info.value) == kind
+
+
+def test_unit_tests_cannot_build_the_real_garmin_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The conftest guard fails a test that reaches login without a mock."""
+    import garminconnect
+
+    # If the guard is ever removed, this test must fail without logging in.
+    monkeypatch.setattr(garminconnect.Garmin, "login", lambda self, *args, **kwargs: None)
+    with pytest.raises(pytest.fail.Exception):
+        backend.login("user@example.com", "secret", garth_home=str(tmp_path))
